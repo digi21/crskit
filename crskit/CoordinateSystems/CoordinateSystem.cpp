@@ -3,6 +3,7 @@
 #include "CoordinateSystem.h"
 #include "CompoundCoordinateSystem.h"
 #include "CoordinateSystemFactory.h"
+#include "GeocentricCoordinateSystem.h"
 
 namespace CrsKit::CoordinateSystems
 {
@@ -126,6 +127,11 @@ namespace CrsKit::CoordinateSystems
 		{
 			if (this->GetDimension() == 3)
 			{
+				// A geocentric CRS has no geographic 2D CRS: ExtractHorizontalVertical returns the geocentric CRS as both the
+				// horizontal and vertical components, as Utilities::ExtractHorizontalVertical does.
+				if (nullptr != dynamic_cast<GeocentricCoordinateSystem*>(this))
+					return { shared_from_this(), shared_from_this() };
+
 				horizontal = CoordinateSystemFactory::Create2DSystemFor3DSystem(shared_from_this());
 				vertical = shared_from_this();
 				return { horizontal, vertical };

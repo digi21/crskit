@@ -550,14 +550,27 @@ namespace CrsKit::CoordinateTransformations
 				return make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mt);
 			}
 
-			// Between two geocentric coordinate reference systems (CRSs), at least one of them without a code of the European
-			// Petroleum Survey Group (EPSG) catalogue, the transformation converts the coordinates to the geographic 3D CRS of the
-			// source datum and transforms them from that CRS to the target geocentric CRS.
-			if (sourceGeocentric && targetGeocentric && !(sourceCS->GetAuthority() == "EPSG" && targetCS->GetAuthority() == "EPSG"))
+			// The transformation goes through the geographic 3D CRS of the geocentric datum (the source datum for two geocentric
+			// CRSs) in two cases:
+			// - Between two geocentric coordinate reference systems (CRSs), at least one of them without a code of the European
+			//   Petroleum Survey Group (EPSG) catalogue.
+			// - Between a geocentric CRS and a three-dimensional CRS that is neither geographic nor geocentric, such as a compound
+			//   CRS. A geocentric CRS has no horizontal and vertical components to resolve one by one.
+			// The transformation converts the coordinates from the source CRS to that geographic CRS and from that CRS to the
+			// target CRS.
+			auto const isThreeDimensionalAndNeitherGeographicNorGeocentric = [](std::shared_ptr<CoordinateSystem> const& coordinateSystem)
 			{
-				auto const geographicOfSourceDatum = CreateGeographicSystemOfGeocentricDatum(*sourceGeocentric, 3);
-				auto const sourceToGeographic = CreateFromCoordinateSystems(sourceCS, geographicOfSourceDatum, options);
-				auto const geographicToTarget = CreateFromCoordinateSystems(geographicOfSourceDatum, targetCS, options);
+				return 3 == coordinateSystem->GetDimension()
+					&& nullptr == dynamic_pointer_cast<GeographicCoordinateSystem>(coordinateSystem)
+					&& nullptr == dynamic_pointer_cast<GeocentricCoordinateSystem>(coordinateSystem);
+			};
+			if ((sourceGeocentric && targetGeocentric && !(sourceCS->GetAuthority() == "EPSG" && targetCS->GetAuthority() == "EPSG")) ||
+				(sourceGeocentric && isThreeDimensionalAndNeitherGeographicNorGeocentric(targetCS)) ||
+				(targetGeocentric && isThreeDimensionalAndNeitherGeographicNorGeocentric(sourceCS)))
+			{
+				auto const geographicOfGeocentricDatum = CreateGeographicSystemOfGeocentricDatum(sourceGeocentric ? *sourceGeocentric : *targetGeocentric, 3);
+				auto const sourceToGeographic = CreateFromCoordinateSystems(sourceCS, geographicOfGeocentricDatum, options);
+				auto const geographicToTarget = CreateFromCoordinateSystems(geographicOfGeocentricDatum, targetCS, options);
 
 				auto const directTransformation = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ sourceToGeographic->GetMathTransform(), geographicToTarget->GetMathTransform() });
 				auto const inverseTransformation = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ geographicToTarget->GetMathTransform()->GetInverse(), sourceToGeographic->GetMathTransform()->GetInverse() });
@@ -1559,6 +1572,12 @@ namespace CrsKit::CoordinateTransformations
 	auto StaticCoordinateTransformationFactory::FindTransformsToTransformBetween3DCrs(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+
+		// CreateFromCoordinateSystems resolves the pairs with a geocentric CRS before calling this function.
+		if (nullptr != dynamic_pointer_cast<GeocentricCoordinateSystem>(sourceCS) || nullptr != dynamic_pointer_cast<GeocentricCoordinateSystem>(targetCS))
+			throw TransformationNotFoundException(std::format("No transformation could be located between the coordinate systems {} and {}: a geocentric coordinate system has no horizontal and vertical components.",
+																		sourceCS->GetName().c_str(),
+																		targetCS->GetName().c_str()));
 
 		auto [horizontalSource, verticalSource] = dynamic_pointer_cast<CoordinateSystem>(sourceCS)->ExtractHorizontalVertical();
 		auto [horizontalTarget, verticalTarget] = dynamic_pointer_cast<CoordinateSystem>(targetCS)->ExtractHorizontalVertical();
