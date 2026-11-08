@@ -240,3 +240,52 @@ TEST(GeocentricToCompound, Etrs89GeocentricEqualsCreateTransformToGeocentric)
 	std::cout << "[  COORDINATE DIFFERENCES  ] geocentric <-> compound maximum absolute difference with CreateTransformToGeocentric: " << maximumDifference << std::endl;
 	EXPECT_LE(maximumDifference, kRoundTripTolerance);
 }
+
+namespace
+{
+	constexpr auto kVerticalWithoutCodeWkt = R"(VERT_CS["my vertical",VERT_DATUM["my datum",2005],UNIT["metre",1],AXIS["Up",UP]])";
+	constexpr auto kEtrs89GeocentricWithoutCodeWkt = R"(GEOCCS["ETRS89 geocentric",DATUM["European_Terrestrial_Reference_System_1989",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["metre",1]])";
+
+	auto CreateVerticalWithoutCode() -> std::shared_ptr<CoordinateSystem>
+	{
+		return GetCoordinateSystemFactory()->CreateFromWkt(kVerticalWithoutCodeWkt);
+	}
+
+	auto CreateEtrs89GeocentricWithoutCode() -> std::shared_ptr<CoordinateSystem>
+	{
+		return GetCoordinateSystemFactory()->CreateFromWkt(kEtrs89GeocentricWithoutCodeWkt);
+	}
+}
+
+// CreateMathTransform throws TransformationNotFoundException when the source coordinate reference system is geocentric and the target is vertical.
+TEST(GeocentricToCompound, Epsg4978ToVerticalWithoutCodeThrowsTransformationNotFound)
+{
+	EXPECT_THROW(CreateMathTransform(CreateCatalogueCoordinateSystem(4978), CreateVerticalWithoutCode()), TransformationNotFoundException);
+}
+
+TEST(GeocentricToCompound, Epsg4936ToVerticalWithoutCodeThrowsTransformationNotFound)
+{
+	EXPECT_THROW(CreateMathTransform(CreateCatalogueCoordinateSystem(4936), CreateVerticalWithoutCode()), TransformationNotFoundException);
+}
+
+TEST(GeocentricToCompound, GeocentricWithoutCodeToVerticalWithoutCodeThrowsTransformationNotFound)
+{
+	EXPECT_THROW(CreateMathTransform(CreateEtrs89GeocentricWithoutCode(), CreateVerticalWithoutCode()), TransformationNotFoundException);
+}
+
+TEST(GeocentricToCompound, GeocentricWithoutCodeToEpsg5782ThrowsTransformationNotFound)
+{
+	EXPECT_THROW(CreateMathTransform(CreateEtrs89GeocentricWithoutCode(), CreateCatalogueCoordinateSystem(5782)), TransformationNotFoundException);
+}
+
+TEST(GeocentricToCompound, GetBothHorizontalSystemsAreIdenticalWithGeocentricCrs)
+{
+	auto const utilities = GetUtilities();
+	auto const epsg4978Wkt = utilities->GetWktFromEpsgCode(4978);
+	auto const epsg4936Wkt = utilities->GetWktFromEpsgCode(4936);
+	EXPECT_TRUE(utilities->GetBothHorizontalSystemsAreIdentical(epsg4978Wkt, epsg4978Wkt));
+	EXPECT_FALSE(utilities->GetBothHorizontalSystemsAreIdentical(epsg4978Wkt, epsg4936Wkt));
+	EXPECT_NO_THROW(static_cast<void>(utilities->GetBothHorizontalSystemsAreIdentical(kEtrs89GeocentricWithoutCodeWkt, epsg4978Wkt)));
+	EXPECT_NO_THROW(static_cast<void>(utilities->GetBothHorizontalSystemsAreIdentical(kEtrs89GeocentricWithoutCodeWkt, kEtrs89GeocentricWithoutCodeWkt)));
+	EXPECT_FALSE(utilities->GetBothHorizontalSystemsAreIdentical(kVerticalWithoutCodeWkt, epsg4978Wkt));
+}

@@ -1267,10 +1267,17 @@ namespace CrsKit::CoordinateTransformations
 	{
 		auto [horizontalSource, verticalSource] = dynamic_pointer_cast<CoordinateSystem>(sourceCS)->ExtractHorizontalVertical();
 		auto [horizontalTarget, verticalTarget] = dynamic_pointer_cast<CoordinateSystem>(targetCS)->ExtractHorizontalVertical();
-		return CreateFromVerticalCoordinateSystems(
-			dynamic_pointer_cast<VerticalCoordinateSystem>(verticalSource),
-			dynamic_pointer_cast<VerticalCoordinateSystem>(verticalTarget),
-			options);
+
+		// ExtractHorizontalVertical returns a geocentric coordinate reference system as the vertical component; that component is not a VerticalCoordinateSystem.
+		auto const verticalSourceCrs = dynamic_pointer_cast<VerticalCoordinateSystem>(verticalSource);
+		auto const verticalTargetCrs = dynamic_pointer_cast<VerticalCoordinateSystem>(verticalTarget);
+		if (nullptr == verticalSourceCrs || nullptr == verticalTargetCrs)
+			throw TransformationNotFoundException(std::format("No vertical transformation could be located between the coordinate systems {} and {}: {} has no vertical component.",
+																		sourceCS->GetName().c_str(),
+																		targetCS->GetName().c_str(),
+																		(nullptr == verticalSourceCrs ? sourceCS : targetCS)->GetName().c_str()));
+
+		return CreateFromVerticalCoordinateSystems(verticalSourceCrs, verticalTargetCrs, options);
 	}
 
 	auto StaticCoordinateTransformationFactory::LocateFromVerticalCoordinateSystems(std::shared_ptr<GeographicCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options, bool inverse) -> vector<shared_ptr<IMathTransform>>

@@ -284,6 +284,10 @@ namespace CrsKit
 			auto [horizontalA, verticalA] = coordinateSystemA->ExtractHorizontalVertical();
 			auto [horizontalB, verticalB] = coordinateSystemB->ExtractHorizontalVertical();
 
+			// GetBothHorizontalSystemsAreIdentical returns false if either coordinate reference system has no horizontal component.
+			if (nullptr == horizontalA || nullptr == horizontalB)
+				return false;
+
 			if (nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalA) &&
 				nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalB))
 			{
