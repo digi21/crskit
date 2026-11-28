@@ -79,11 +79,11 @@ extern "C"
 			Ntv2Limits gridLimits{};
 			if (nullptr != limits)
 			{
-				RequireStructSize(limits, "limits");
-				if (limits->maximum_subgrid_count < 0 || limits->maximum_node_count < 0)
+				auto const inputLimits = ReadInputStructure(limits, "limits");
+				if (inputLimits.maximum_subgrid_count < 0 || inputLimits.maximum_node_count < 0)
 					ThrowInvalidArgument("The limits must not be negative.");
-				gridLimits.maximumSubgridCount = limits->maximum_subgrid_count;
-				gridLimits.maximumNodeCount = limits->maximum_node_count;
+				gridLimits.maximumSubgridCount = inputLimits.maximum_subgrid_count;
+				gridLimits.maximumNodeCount = inputLimits.maximum_node_count;
 			}
 
 			std::span<std::byte const> const data{ reinterpret_cast<std::byte const*>(bytes), size };
@@ -100,10 +100,7 @@ extern "C"
 		return InvokeAndConvertExceptionsToStatus([&]
 		{
 			auto const& handle = RequireGrid(grid);
-			RequireStructSize(info, "info");
-			auto const structSize = info->struct_size;
-			*info = handle.info;
-			info->struct_size = structSize;
+			WriteOutputStructure(info, handle.info, "info");
 			return CRSKIT_OK;
 		});
 	}

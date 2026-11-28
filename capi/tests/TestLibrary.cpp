@@ -212,7 +212,8 @@ TEST(CApiLibrary, WrongStructSizeReturnsInvalidArgument)
 	info.struct_size = 0;
 	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_crs_get_info(crs.get(), &info));
 
-	// A larger structure, from a newer header, is accepted; the library writes the fields it knows and keeps struct_size.
+	// A larger structure, from a newer header, is accepted; the library writes the fields it knows, sets struct_size to the
+	// number of bytes written and does not modify the bytes after them.
 	struct LargerInfo
 	{
 		crskit_crs_info info;
@@ -221,7 +222,7 @@ TEST(CApiLibrary, WrongStructSizeReturnsInvalidArgument)
 	larger.info.struct_size = sizeof(larger);
 	larger.newField = 123.0;
 	ASSERT_EQ(CRSKIT_OK, crskit_crs_get_info(crs.get(), &larger.info));
-	EXPECT_EQ(sizeof(larger), larger.info.struct_size);
+	EXPECT_EQ(sizeof(crskit_crs_info), larger.info.struct_size);
 	EXPECT_EQ(4258, larger.info.epsg_code);
 	EXPECT_EQ(123.0, larger.newField);
 

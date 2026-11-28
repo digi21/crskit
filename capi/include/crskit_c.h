@@ -9,8 +9,20 @@
    - Output strings: the caller passes buffer and buffer_size; the function writes the size needed, NUL included, to
      *required_size. When buffer_size < *required_size the function returns CRSKIT_E_BUFFER_TOO_SMALL and does not write to
      buffer. buffer may be NULL when buffer_size is 0.
-   - Structures: the caller sets struct_size to sizeof(the structure) before the call; a smaller value is rejected with
-     CRSKIT_E_INVALID_ARGUMENT.
+   - Structures: every structure starts with struct_size, which the caller sets before the call. The minimum size of a
+     structure is its size in application binary interface (ABI) 1.0, sizeof(the structure) of this header; a struct_size
+     below it makes the function return CRSKIT_E_INVALID_ARGUMENT, without writing to the structure. A later minor version appends fields at the end
+     of a structure and does not change or move the existing ones. A client compiled with a later header sets struct_size
+     to its larger sizeof.
+       Output structures (crskit_crs_info, crskit_operation_info, crskit_transformation_info, crskit_ntv2_grid_info):
+     the function writes only the first min(struct_size, sizeof(the structure in the library)) bytes and then sets
+     struct_size to the number of bytes it wrote, so a client with a larger structure learns which of its fields were
+     filled; the bytes after them are not modified. In crskit_list_operations, the stride between items is
+     operations[0].struct_size as given by the caller; the function writes each item as above, sets the struct_size of each
+     item to the bytes it wrote there, and never writes beyond the stride of an item.
+       Input structures (crskit_projection_parameters, crskit_ntv2_limits): the function reads only the first
+     min(struct_size, sizeof(the structure in the library)) bytes and ignores the bytes after them. A field that a later
+     version adds and that lies beyond struct_size takes its default value, which that version documents.
    - Handles: on CRSKIT_OK, each *_create* function assigns a caller-owned handle to its output parameter. Release the
      handle with the matching *_release function, which accepts NULL.
    - Batches: the coordinate functions process every point. A point that fails receives NaN in its output coordinates and,
@@ -110,7 +122,7 @@ CRSKIT_C_API crskit_status crskit_get_last_error_message(char* buffer, size_t bu
 #define CRSKIT_CRS_KIND_OTHER         99
 
 typedef struct crskit_crs_info {
-    uint32_t struct_size;                 /* sizeof(crskit_crs_info), set by the caller */
+    uint32_t struct_size;                 /* output: see Structures; at least sizeof(crskit_crs_info) of ABI 1.0 */
     int32_t  kind;                        /* CRSKIT_CRS_KIND_* */
     int32_t  dimension;
     int32_t  epsg_code;                   /* 0 when the CRS has no EPSG code */
@@ -212,7 +224,7 @@ typedef struct crskit_operation_info {
 /* Non-deprecated EPSG transformations from the geographic 2D CRS of the datum of source to that of target, or, when there
    are none, from target to source; the candidates that crskit_transformation_create chooses from. Writes
    min(count, capacity) items; *count receives the total. operations may be NULL when capacity is 0; otherwise
-   operations[0].struct_size gives the size of every item, and the library writes it to each item. */
+   operations[0].struct_size gives the stride between items; see Structures. */
 CRSKIT_C_API crskit_status crskit_list_operations(const crskit_crs* source, const crskit_crs* target,
     crskit_operation_info* operations, size_t capacity, size_t* count) CRSKIT_C_NOEXCEPT;
 CRSKIT_C_API crskit_status crskit_operation_get_name(int32_t operation_epsg_code, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;

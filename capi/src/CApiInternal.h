@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "crskit_c.h"
@@ -140,13 +142,44 @@ namespace CrsKitC
 			ThrowInvalidArgument(std::string{ name } + " is NULL.");
 	}
 
-	// Checks that a caller-supplied structure has struct_size >= sizeof(T).
+	// Checks that a caller-supplied structure has struct_size >= sizeof(T), the size of T in ABI 1.0.
 	template <typename T>
 	auto RequireStructSize(T const* structure, char const* name) -> void
 	{
 		RequireNotNull(structure, name);
 		if (structure->struct_size < sizeof(T))
 			ThrowInvalidArgument(std::string{ name } + "->struct_size is " + std::to_string(structure->struct_size) + ", less than " + std::to_string(sizeof(T)) + ".");
+	}
+
+	// Input structure: validates struct_size and returns a copy of the first min(struct_size, sizeof(T)) bytes; the fields
+	// beyond struct_size, which a later version of T may add, keep their value-initialised default.
+	template <typename T>
+	[[nodiscard]] auto ReadInputStructure(T const* structure, char const* name) -> T
+	{
+		static_assert(std::is_trivially_copyable_v<T>);
+		RequireStructSize(structure, name);
+		T copy{};
+		std::memcpy(&copy, structure, std::min<std::size_t>(structure->struct_size, sizeof(T)));
+		return copy;
+	}
+
+	// Writes value to destination, which has availableBytes bytes: the first min(availableBytes, sizeof(T)) bytes of value,
+	// with struct_size set to that number. Does not write beyond availableBytes.
+	template <typename T>
+	auto WriteOutputStructureBytes(void* destination, std::size_t availableBytes, T value) -> void
+	{
+		static_assert(std::is_trivially_copyable_v<T>);
+		auto const writtenByteCount = std::min(availableBytes, sizeof(T));
+		value.struct_size = static_cast<std::uint32_t>(writtenByteCount);
+		std::memcpy(destination, &value, writtenByteCount);
+	}
+
+	// Output structure whose struct_size the caller set: validates it and writes value as WriteOutputStructureBytes does.
+	template <typename T>
+	auto WriteOutputStructure(T* structure, T const& value, char const* name) -> void
+	{
+		RequireStructSize(structure, name);
+		WriteOutputStructureBytes(structure, structure->struct_size, value);
 	}
 
 	// Checks the arrays of a batch: valuesPerPoint * pointCount does not overflow and the pointers are not NULL when pointCount > 0.

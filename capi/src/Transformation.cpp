@@ -89,7 +89,6 @@ extern "C"
 			{
 				auto const& operation = candidates[operationIndex];
 				crskit_operation_info item{};
-				item.struct_size = static_cast<uint32_t>(stride);
 				item.epsg_code = operation.Code;
 				item.method_epsg_code = operation.MethodCode;
 				item.grid_files_missing = GetMissingGridFiles(operation).empty() ? 0 : 1;
@@ -102,7 +101,7 @@ extern "C"
 					item.west_longitude = box->WestBoundLongitudeDegrees;
 					item.east_longitude = box->EastBoundLongitudeDegrees;
 				}
-				std::memcpy(bytes + operationIndex * stride, &item, sizeof(item));
+				WriteOutputStructureBytes(bytes + operationIndex * stride, stride, item);
 			}
 			*count = candidates.size();
 			return CRSKIT_OK;
@@ -207,10 +206,7 @@ extern "C"
 		return InvokeAndConvertExceptionsToStatus([&]
 		{
 			auto const& handle = RequireTransformation(transformation);
-			RequireStructSize(info, "info");
-			auto const structSize = info->struct_size;
-			*info = handle.info;
-			info->struct_size = structSize;
+			WriteOutputStructure(info, handle.info, "info");
 			return CRSKIT_OK;
 		});
 	}

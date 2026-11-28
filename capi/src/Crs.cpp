@@ -329,10 +329,9 @@ extern "C"
 			RequireAndClearCrsOutput(crs);
 			RequireNotNull(name, "name");
 			auto const base = RequireGeographic2D(geographic, "geographic");
-			RequireStructSize(parameters, "parameters");
+			auto const p = ReadInputStructure(parameters, "parameters");
 			RequireInitialized(state);
 
-			auto const& p = *parameters;
 			for (auto const& [value, valueName] : { std::pair{ p.latitude_of_origin, "latitude_of_origin" }, std::pair{ p.central_meridian, "central_meridian" },
 				std::pair{ p.false_easting, "false_easting" }, std::pair{ p.false_northing, "false_northing" } })
 				RequireFinite(value, valueName);
@@ -379,10 +378,7 @@ extern "C"
 		return InvokeAndConvertExceptionsToStatus([&]
 		{
 			RequireNotNull(crs, "crs");
-			RequireStructSize(info, "info");
-			auto const structSize = info->struct_size;
-			*info = crs->info;
-			info->struct_size = structSize;
+			WriteOutputStructure(info, crs->info, "info");
 			return CRSKIT_OK;
 		});
 	}
