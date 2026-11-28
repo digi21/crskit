@@ -114,3 +114,52 @@ TEST(AffineInverse, InverseMtOfANonSquareAffineThrows)
 		"PARAMETER[\"elt_1_0\", 0], PARAMETER[\"elt_1_1\", 1], PARAMETER[\"elt_1_2\", 0], PARAMETER[\"elt_1_3\", 0], "
 		"PARAMETER[\"elt_2_0\", 0], PARAMETER[\"elt_2_1\", 0], PARAMETER[\"elt_2_2\", 0], PARAMETER[\"elt_2_3\", 1]]]"), std::runtime_error);
 }
+
+namespace
+{
+	// The matrix rows (1, 2, 0), (2, 4, 0), (0, 0, 1) have determinant 0: the second row is twice the first.
+	constexpr char const* kSingularAffineWkt =
+		"PARAM_MT[\"Affine\", PARAMETER[\"num_row\", 3], PARAMETER[\"num_col\", 3], "
+		"PARAMETER[\"elt_0_0\", 1], PARAMETER[\"elt_0_1\", 2], PARAMETER[\"elt_0_2\", 0], "
+		"PARAMETER[\"elt_1_0\", 2], PARAMETER[\"elt_1_1\", 4], PARAMETER[\"elt_1_2\", 0], "
+		"PARAMETER[\"elt_2_0\", 0], PARAMETER[\"elt_2_1\", 0], PARAMETER[\"elt_2_2\", 1]]";
+}
+
+TEST(AffineInverse, InverseMtOfASingularAffineThrows)
+{
+	EXPECT_THROW((void)GetMathTransformFactory()->CreateFromWkt(std::string{ "INVERSE_MT[" } + kSingularAffineWkt + "]"), OperationNotSupportedException);
+}
+
+TEST(AffineInverse, InverseMtOfAConcatMtWithASingularAffineThrows)
+{
+	EXPECT_THROW((void)GetMathTransformFactory()->CreateFromWkt(std::string{ "INVERSE_MT[CONCAT_MT[" } + kSingularAffineWkt + "," + kSingularAffineWkt + "]]"), OperationNotSupportedException);
+}
+
+TEST(AffineInverse, GetInverseOfASingularAffineThrows)
+{
+	auto const forward = GetMathTransformFactory()->CreateFromWkt(kSingularAffineWkt);
+	EXPECT_THROW((void)forward->GetInverse(), OperationNotSupportedException);
+}
+
+TEST(AffineInverse, GetInverseOfAnAffineWithAZeroRowThrows)
+{
+	auto const forward = GetMathTransformFactory()->CreateFromWkt(
+		"PARAM_MT[\"Affine\", PARAMETER[\"num_row\", 3], PARAMETER[\"num_col\", 3], "
+		"PARAMETER[\"elt_0_0\", 1], PARAMETER[\"elt_0_1\", 0], PARAMETER[\"elt_0_2\", 0], "
+		"PARAMETER[\"elt_1_0\", 0], PARAMETER[\"elt_1_1\", 0], PARAMETER[\"elt_1_2\", 0], "
+		"PARAMETER[\"elt_2_0\", 0], PARAMETER[\"elt_2_1\", 0], PARAMETER[\"elt_2_2\", 1]]");
+	EXPECT_THROW((void)forward->GetInverse(), OperationNotSupportedException);
+}
+
+// A scale of 1e-9 with a translation of 5e6 is regular: the pivot is small only relative to the translation column.
+TEST(AffineInverse, InverseMtOfAffineWithScale1eMinus9AndTranslation5e6Inverts)
+{
+	auto const inverse = GetMathTransformFactory()->CreateFromWkt(
+		"INVERSE_MT[PARAM_MT[\"Affine\", PARAMETER[\"num_row\", 3], PARAMETER[\"num_col\", 3], "
+		"PARAMETER[\"elt_0_0\", 1e-9], PARAMETER[\"elt_0_1\", 0], PARAMETER[\"elt_0_2\", 5e6], "
+		"PARAMETER[\"elt_1_0\", 0], PARAMETER[\"elt_1_1\", 1e-9], PARAMETER[\"elt_1_2\", 5e6], "
+		"PARAMETER[\"elt_2_0\", 0], PARAMETER[\"elt_2_1\", 0], PARAMETER[\"elt_2_2\", 1]]]");
+	auto const result = inverse->Transform({ 5e6 + 3, 5e6 + 4 });
+	EXPECT_NEAR(3e9, result[0], 10.0);
+	EXPECT_NEAR(4e9, result[1], 10.0);
+}

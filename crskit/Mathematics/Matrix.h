@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "../OpenGisException.h"
+
 namespace CrsKit::Math
 {
 	///	<summary>
@@ -58,11 +60,19 @@ namespace CrsKit::Math
 			return _data[static_cast<std::size_t>(row) * _columns + column];
 		}
 
-		// Compute the inverse matrix.
+		// Compute the inverse matrix. Throws OperationNotSupportedException when the matrix is singular.
 		[[nodiscard]] auto ComputeInverse() const -> Matrix
 		{
 			if (_rows != _columns)
 				throw std::runtime_error("Non-square matrix");
+
+			// A pivot is treated as zero when its absolute value is at most 1e-14 times the largest absolute element of its
+			// original column (about 45 times the double precision epsilon).
+			constexpr auto relativePivotTolerance = 1e-14;
+			std::vector<double> originalColumnMaxAbsoluteValues(static_cast<std::size_t>(_columns), 0.0);
+			for (auto row = 0; row < _rows; row++)
+				for (auto column = 0; column < _columns; column++)
+					originalColumnMaxAbsoluteValues[column] = std::max(originalColumnMaxAbsoluteValues[column], std::fabs((*this)[row][column]));
 
 			Matrix mi{*this};			// working copy (modified during elimination)
 			Matrix ai{_rows, _columns};
@@ -93,14 +103,8 @@ namespace CrsKit::Math
 
 				// we divide the pivot row by the element
 				auto const pivot = mi[ipas][ipas];
-				if (pivot == 0.0)
-				{
-					// We return an identity matrix
-					for (auto j = 0; j < _rows; j++)
-						for (auto i = 0; i < _rows; i++)
-							ai[j][i] = (j == i ? 1.0 : 0.0);
-					return ai;
-				}
+				if (std::fabs(pivot) <= relativePivotTolerance * originalColumnMaxAbsoluteValues[ipas])
+					throw OperationNotSupportedException{"The matrix has no inverse: the absolute value of a pivot is at most 1e-14 times the largest absolute value in its original column."};
 
 				for (auto icol = 0; icol < _rows; icol++)
 				{
