@@ -1,0 +1,11 @@
+<Project>
+  <!-- Copies the EPSG database to <application folder>/crskit/epsg.sqlite on build and on publish, with or without a
+       runtime identifier. NuGet imports buildTransitive for direct and transitive references. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../data/epsg.sqlite"
+          Link="crskit/epsg.sqlite"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Digi21.CrsKit.Native</id>
+    <version>$version$</version>
+    <authors>Digi21</authors>
+    <description>Native libraries of crskit (coordinate reference systems and coordinate transformations) for Windows x64 and Linux x64, with the C API header and the EPSG Geodetic Parameter Dataset as a SQLite database. Contains no managed code.</description>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/digi21/crskit</projectUrl>
+    <repository type="git" url="https://github.com/digi21/crskit" />
+    <readme>README.md</readme>
+    <tags>crskit epsg crs coordinate-transformation geodesy gis native pinvoke</tags>
+    <developmentDependency>false</developmentDependency>
+  </metadata>
+  <files>
+    <file src="runtimes/win-x64/native/crskit_c.dll" target="runtimes/win-x64/native/crskit_c.dll" />
+    <file src="runtimes/linux-x64/native/libcrskit_c.so" target="runtimes/linux-x64/native/libcrskit_c.so" />
+    <file src="data/epsg.sqlite" target="data/epsg.sqlite" />
+    <file src="buildTransitive/Digi21.CrsKit.Native.targets" target="buildTransitive/Digi21.CrsKit.Native.targets" />
+    <file src="include/crskit_c.h" target="include/crskit_c.h" />
+    <file src="LICENSE" target="LICENSE" />
+    <file src="EPSG-TERMS-OF-USE.md" target="EPSG-TERMS-OF-USE.md" />
+    <file src="README.md" target="README.md" />
+  </files>
+</package>
