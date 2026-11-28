@@ -233,3 +233,94 @@ TEST(HelmertGeocentricDomain, CoordinateFrameGeographic2DDomainKeepsItsResult)
 	EXPECT_NEAR(-32.998425911625873, point[0], 1e-11);
 	EXPECT_NEAR(151.00114122059804, point[1], 1e-11);
 }
+
+// Scale difference in parts per billion (unit EPSG:1028): the math transforms take parts per million, so the catalogue value
+// is divided by 1000. The tests convert the catalogue scale differences to parts per million
+// and calculate the expected coordinates using the Helmert formula.
+namespace
+{
+	constexpr double kDegreesToRadians = 3.14159265358979323846 / 180.0;
+
+	// Geocentric coordinates (X, Y, Z) in metres of (latitude, longitude) in degrees at ellipsoidal height 0.
+	auto CalculateGeocentricCoordinates(double semiMajorAxis, double inverseFlattening, std::vector<double> const& latitudeLongitude) -> std::vector<double>
+	{
+		auto const eccentricitySquared = 2.0 / inverseFlattening - 1.0 / (inverseFlattening * inverseFlattening);
+		auto const latitude = latitudeLongitude[0] * kDegreesToRadians;
+		auto const longitude = latitudeLongitude[1] * kDegreesToRadians;
+		auto const primeVerticalRadiusOfCurvature = semiMajorAxis / std::sqrt(1.0 - eccentricitySquared * std::sin(latitude) * std::sin(latitude));
+		return { primeVerticalRadiusOfCurvature * std::cos(latitude) * std::cos(longitude), primeVerticalRadiusOfCurvature * std::cos(latitude) * std::sin(longitude), primeVerticalRadiusOfCurvature * (1.0 - eccentricitySquared) * std::sin(latitude) };
+	}
+
+	// Calculates latitude and longitude in degrees from geocentric coordinates; stops after 20 iterations or when the latitude
+	// changes by less than 1e-15 radians.
+	auto CalculateLatitudeLongitude(double semiMajorAxis, double inverseFlattening, std::vector<double> const& xyz) -> std::vector<double>
+	{
+		auto const eccentricitySquared = 2.0 / inverseFlattening - 1.0 / (inverseFlattening * inverseFlattening);
+		auto const distanceFromPolarAxis = std::hypot(xyz[0], xyz[1]);
+		auto latitude = std::atan2(xyz[2], distanceFromPolarAxis * (1.0 - eccentricitySquared));
+		for (auto iteration = 0; iteration < 20; ++iteration)
+		{
+			auto const primeVerticalRadiusOfCurvature = semiMajorAxis / std::sqrt(1.0 - eccentricitySquared * std::sin(latitude) * std::sin(latitude));
+			auto const nextLatitude = std::atan2(xyz[2] + eccentricitySquared * primeVerticalRadiusOfCurvature * std::sin(latitude), distanceFromPolarAxis);
+			auto const absoluteLatitudeChange = std::abs(nextLatitude - latitude);
+			latitude = nextLatitude;
+			if (absoluteLatitudeChange < 1e-15)
+				break;
+		}
+		return { latitude / kDegreesToRadians, std::atan2(xyz[1], xyz[0]) / kDegreesToRadians };
+	}
+}
+
+// Operation 8048 (GDA94 to GDA2020 (1)) uses method 9607 with the scale difference -9.994 parts per billion. The other
+// catalogue values are 61.55 mm, -10.87 mm, -40.19 mm and -39.4924, -32.7221, -32.8979 milliarc-seconds.
+TEST(HelmertGeocentricDomain, CoordinateFrameGeographic2DDomainScaleDifferenceInPartsPerBillion)
+{
+	constexpr HelmertParameters operationParameters{ 0.06155, -0.01087, -0.04019, -0.0394924, -0.0327221, -0.0328979, -9.994 / 1000.0 };
+	constexpr double semiMajorAxis = 6378137.0;
+	constexpr double inverseFlattening = 298.257222101;
+
+	std::vector<double> const input{ -33.0, 151.0 };
+	auto const expectedGeocentric = CalculateExpectedGeocentricCoordinates(Convention::CoordinateFrame, operationParameters, CalculateGeocentricCoordinates(semiMajorAxis, inverseFlattening, input));
+	auto const expected = CalculateLatitudeLongitude(semiMajorAxis, inverseFlattening, expectedGeocentric);
+
+	auto const point = TransformWithOperation(4283, 7844, 8048, input);
+	ASSERT_EQ(2u, point.size());
+	EXPECT_NEAR(expected[0], point[0], 1e-10);
+	EXPECT_NEAR(expected[1], point[1], 1e-10);
+}
+
+// Operation 9020 (ITRF88 to ITRF89 (1)) uses method 1033 with the scale difference -3.0 parts per billion. The other
+// catalogue values are 0.5, 3.6, 2.4 cm and -0.1, 0, 0 milliarc-seconds.
+TEST(HelmertGeocentricDomain, PositionVectorGeocentricDomainScaleDifferenceInPartsPerBillion)
+{
+	constexpr HelmertParameters operationParameters{ 0.005, 0.036, 0.024, -0.1 / 1000.0, 0.0, 0.0, -3.0 / 1000.0 };
+	auto const transform = GetCoordinateTransformationAuthorityFactory()->CreateFromTransformationCode(9020)->GetMathTransform();
+	auto const expected = CalculateExpectedGeocentricCoordinates(Convention::PositionVector, operationParameters, kPoint);
+	ExpectNear(expected, transform->Transform(kPoint), 1e-6);
+	ExpectNear(kPoint, transform->GetInverse()->Transform(expected), 1e-6);
+}
+
+// Operation 9960 (WGS 84 (Transit) to WGS 84 (G730) (1)) uses method 1032 with the scale difference 10.7 parts per billion.
+// The other catalogue values are -58, 521, 239 mm and 18.3, -0.3, 7 milliarc-seconds.
+TEST(HelmertGeocentricDomain, CoordinateFrameGeocentricDomainScaleDifferenceInPartsPerBillion)
+{
+	constexpr HelmertParameters operationParameters{ -0.058, 0.521, 0.239, 0.0183, -0.0003, 0.007, 10.7 / 1000.0 };
+	auto const transform = GetCoordinateTransformationAuthorityFactory()->CreateFromTransformationCode(9960)->GetMathTransform();
+	auto const expected = CalculateExpectedGeocentricCoordinates(Convention::CoordinateFrame, operationParameters, kPoint);
+	ExpectNear(expected, transform->Transform(kPoint), 1e-6);
+	ExpectNear(kPoint, transform->GetInverse()->Transform(expected), 1e-6);
+}
+
+// The provider returns the scale difference (the seventh value) in parts per million: parts per billion are divided by
+// 1000 and parts per million are returned as catalogued, as are the three values catalogued in unity (operations 1471,
+// 1508 and 1534) that are parts per million.
+TEST(HelmertGeocentricDomain, ProviderReturnsTheScaleDifferenceInPartsPerMillion)
+{
+	auto const& provider = GetCurrentEnvironment()->Provider;
+	EXPECT_NEAR(-0.009994, std::get<double>(provider->GetTransformationParameters(8048, 9607)[6]), 1e-15);
+	EXPECT_NEAR(-0.003, std::get<double>(provider->GetTransformationParameters(9020, 1033)[6]), 1e-15);
+	EXPECT_NEAR(0.0107, std::get<double>(provider->GetTransformationParameters(9960, 1032)[6]), 1e-15);
+	EXPECT_EQ(-2.955, std::get<double>(provider->GetTransformationParameters(1665, 9607)[6]));
+	EXPECT_EQ(-20.489, std::get<double>(provider->GetTransformationParameters(1314, 9606)[6]));
+	EXPECT_EQ(5.66, std::get<double>(provider->GetTransformationParameters(1508, 9607)[6]));
+}

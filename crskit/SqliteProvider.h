@@ -798,6 +798,9 @@ namespace CrsKit::Epsg
 
 		auto GetOperationParameters(int operationCode, int algorithmCode) -> std::vector<std::pair<int, std::variant<std::string, double>>> override
 		{
+			constexpr auto ScaleDifferenceParameterCode = 8611;
+			constexpr auto PartsPerBillionUnitCode = 1028;
+
 			std::vector<std::pair<int, std::variant<std::string, double>>> parameterList;
 
 			auto sql = std::format(
@@ -837,6 +840,10 @@ namespace CrsKit::Epsg
 						*value = GetFactorToStandardUnit(*unit) * *value;
 					else if (GetUnitIsAngle(*unit))
 						*value = GetUtilities()->ToSexagesimal(*unit, GetFactorToStandardUnit(*unit), *value);
+					// The Helmert methods take the scale difference in parts per million. Unity (EPSG:9201) is not converted:
+					// operations 1471, 1508 and 1534 store parts per million values in that unit.
+					else if (ScaleDifferenceParameterCode == parameterCode && PartsPerBillionUnitCode == *unit)
+						*value /= 1000.0;
 				}
 				parameterList.emplace_back(parameterCode, *value);
 			}
