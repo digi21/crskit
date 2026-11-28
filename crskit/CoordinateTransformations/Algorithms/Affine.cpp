@@ -387,15 +387,6 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		return make_shared<Projection>("affine", parameters);
 	}
 
-	auto Affine::BurwaWolf(double dx, double dy, double dz, double rx, double ry, double rz, double dS) -> std::shared_ptr<Affine>
-	{
-		rx = DEGREES_TO_RADIANS(rx);
-		ry = DEGREES_TO_RADIANS(ry);
-		rz = DEGREES_TO_RADIANS(rz);
-
-		return make_shared<Affine>(CreateBursaWolfParameters(dx, dy, dz, rx, ry, rz, dS), false);
-	}
-
 	auto Affine::CreateXyzShiftParameters(double dx, double dy, double dz) -> std::shared_ptr<IProjection>
 	{
 		std::vector<Parameter> parameters;

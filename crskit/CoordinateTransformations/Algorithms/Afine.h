@@ -50,8 +50,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		static auto CreateAffine3DTo2DParameters() -> std::shared_ptr<CoordinateSystems::IProjection>;
 		static auto Affine3DTo2DTransform() -> std::shared_ptr<Affine>;
 		static auto Affine3DTo2DSwapAxesTransform() -> std::shared_ptr<Affine>;
+		// Translations in metres, rotations in degrees, scale difference in parts per million.
 		static auto CreateBursaWolfParameters(double dX, double dY, double dZ, double Rx, double Ry, double Rz, double dS) -> std::shared_ptr<CoordinateSystems::IProjection>;
-		static auto BurwaWolf(double dX, double dY, double dZ, double Rx, double Ry, double Rz, double dS) -> std::shared_ptr<Affine>;
 
 		static auto CreateCoordinateFrameRotationParameters(double dX, double dY, double dZ, double Rx, double Ry, double Rz, double dS) -> std::shared_ptr<CoordinateSystems::IProjection>;
 		static auto CoordinateFrameRotation(double dX, double dY, double dZ, double Rx, double Ry, double Rz, double dS) -> std::shared_ptr<Affine>;
