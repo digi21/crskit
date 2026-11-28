@@ -8,8 +8,11 @@
 //   _CREATING_CRSKIT defined -> we are building the DLL          -> export
 //   _CREATING_CRSKIT undefined -> a consumer is including us     -> import (and, on MSVC,
 //                                                                   auto-link the .lib)
+//   CRSKIT_STATIC defined -> the sources are compiled into another binary (crskit_c) -> no attribute
 
-#ifdef _WIN32
+#if defined(CRSKIT_STATIC)
+#  define _modeCrsKit
+#elif defined(_WIN32)
 #  ifdef _CREATING_CRSKIT
 #    define _modeCrsKit __declspec(dllexport)
 #  else
@@ -40,7 +43,7 @@
 //
 // Deliberately NOT _modeCrsKit: these classes are header-only and fully inline, so __declspec(dllimport)
 // would send a consumer looking in the DLL for symbols that were never put there.
-#ifdef _WIN32
+#if defined(_WIN32) || defined(CRSKIT_STATIC)
 #  define _visibleCrsKit
 #else
 #  define _visibleCrsKit __attribute__((visibility("default")))

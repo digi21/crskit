@@ -1,0 +1,304 @@
+// Transformations between CRSs: candidate operations, creation with and without an operation code, coordinates and inverse.
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "TestSupport.h"
+
+using namespace CrsKitCTests;
+
+namespace
+{
+	auto ListOperations(crskit_crs const* source, crskit_crs const* target) -> std::vector<crskit_operation_info>
+	{
+		std::size_t count{};
+		EXPECT_EQ(CRSKIT_OK, crskit_list_operations(source, target, nullptr, 0, &count)) << LastErrorMessage();
+		std::vector<crskit_operation_info> operations(count);
+		if (0 == count)
+			return operations;
+		operations[0].struct_size = sizeof(crskit_operation_info);
+		std::size_t total{};
+		EXPECT_EQ(CRSKIT_OK, crskit_list_operations(source, target, operations.data(), operations.size(), &total)) << LastErrorMessage();
+		EXPECT_EQ(count, total);
+		return operations;
+	}
+
+	auto FindOperation(std::vector<crskit_operation_info> const& operations, int32_t code) -> crskit_operation_info const*
+	{
+		auto const found = std::ranges::find_if(operations, [code](crskit_operation_info const& operation) { return operation.epsg_code == code; });
+		return found == operations.end() ? nullptr : &*found;
+	}
+
+	auto OperationText(crskit_status (*function)(int32_t, char*, size_t, size_t*), int32_t code) -> std::string
+	{
+		std::size_t required{};
+		(void)function(code, nullptr, 0, &required);
+		std::string text(required, '\0');
+		EXPECT_EQ(CRSKIT_OK, function(code, text.data(), text.size(), &required)) << LastErrorMessage();
+		text.resize(required - 1);
+		return text;
+	}
+}
+
+TEST(CApiTransformation, ListOperationsFromEd50ToEtrs89)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	auto const operations = ListOperations(ed50.get(), etrs89.get());
+
+	// The list leaves out the deprecated operations 8570 and 15895 and the concatenated operation 8654 (12 of the 15
+	// operations of EPSG 12.057 remain; the count is not checked because it depends on the version of the database).
+	EXPECT_FALSE(operations.empty());
+	EXPECT_EQ(nullptr, FindOperation(operations, 8570));
+	EXPECT_EQ(nullptr, FindOperation(operations, 8654));
+	EXPECT_EQ(nullptr, FindOperation(operations, 15895));
+	for (auto const& operation : operations)
+		EXPECT_EQ(sizeof(crskit_operation_info), operation.struct_size);
+
+	// 15932 needs SPED2ETV2.gsb, which the empty grid directory does not hold.
+	auto const* grid = FindOperation(operations, 15932);
+	ASSERT_NE(nullptr, grid);
+	EXPECT_EQ(1, grid->grid_files_missing);
+	EXPECT_EQ(9615, grid->method_epsg_code);
+	EXPECT_LE(grid->south_latitude, 40.0);
+	EXPECT_GE(grid->north_latitude, 40.0);
+	EXPECT_LE(grid->west_longitude, -3.0);
+	EXPECT_GE(grid->east_longitude, -3.0);
+
+	auto const* helmert = FindOperation(operations, 1588);
+	ASSERT_NE(nullptr, helmert);
+	EXPECT_EQ(0, helmert->grid_files_missing);
+	EXPECT_FALSE(std::isnan(helmert->accuracy));
+
+	// Projected CRSs list the operations of their base geographic CRSs; the order of source and target does not matter.
+	auto const ed50Utm = CreateFromEpsg(23030);
+	auto const etrs89Utm = CreateFromEpsg(25830);
+	EXPECT_EQ(operations.size(), ListOperations(ed50Utm.get(), etrs89Utm.get()).size());
+	EXPECT_EQ(operations.size(), ListOperations(etrs89.get(), ed50.get()).size());
+
+	// Same datum: no operation.
+	EXPECT_TRUE(ListOperations(etrs89.get(), etrs89Utm.get()).empty());
+}
+
+TEST(CApiTransformation, ListOperationsWithASmallCapacityAndAWrongStructSize)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	auto const all = ListOperations(ed50.get(), etrs89.get());
+	ASSERT_GE(all.size(), 2u);
+
+	crskit_operation_info two[2]{};
+	two[0].struct_size = sizeof(crskit_operation_info);
+	std::size_t total{};
+	ASSERT_EQ(CRSKIT_OK, crskit_list_operations(ed50.get(), etrs89.get(), two, 2, &total));
+	EXPECT_EQ(all.size(), total);
+	EXPECT_EQ(all[0].epsg_code, two[0].epsg_code);
+	EXPECT_EQ(all[1].epsg_code, two[1].epsg_code);
+
+	two[0].struct_size = sizeof(crskit_operation_info) - 8;
+	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_list_operations(ed50.get(), etrs89.get(), two, 2, &total));
+	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_list_operations(ed50.get(), etrs89.get(), nullptr, 2, &total));
+}
+
+TEST(CApiTransformation, OperationNameAndAreaOfUse)
+{
+	EXPECT_EQ("Madrid 1870 (Madrid) to ED50 (1)", OperationText(&crskit_operation_get_name, 1026));
+	EXPECT_FALSE(OperationText(&crskit_operation_get_area_of_use_name, 1026).empty());
+	std::size_t required{};
+	EXPECT_EQ(CRSKIT_E_AUTHORITY_CODE_NOT_FOUND, crskit_operation_get_name(999999, nullptr, 0, &required));
+	EXPECT_EQ(CRSKIT_E_AUTHORITY_CODE_NOT_FOUND, crskit_operation_get_area_of_use_name(999999, nullptr, 0, &required));
+}
+
+TEST(CApiTransformation, SeveralCandidatesRequireAnOperationCode)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	crskit_transformation* transformation{};
+	EXPECT_EQ(CRSKIT_E_MULTIPLE_TRANSFORMATIONS, crskit_transformation_create(ed50.get(), etrs89.get(), 0, &transformation));
+	EXPECT_EQ(nullptr, transformation);
+
+	// Method 9617 (Madrid to ED50 polynomial): operations 1026, 1027 and 1028.
+	auto const madrid = CreateFromEpsg(4903);
+	EXPECT_EQ(CRSKIT_E_MULTIPLE_TRANSFORMATIONS, crskit_transformation_create(madrid.get(), ed50.get(), 0, &transformation));
+	EXPECT_EQ(3u, ListOperations(madrid.get(), ed50.get()).size());
+}
+
+TEST(CApiTransformation, MadridToEd50WithOperation1026)
+{
+	auto const madrid = CreateFromEpsg(4903);
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const transformation = CreateTransformation(madrid.get(), ed50.get(), 1026);
+	ASSERT_NE(nullptr, transformation);
+	auto const info = TransformationInfo(transformation.get());
+	EXPECT_EQ(1026, info.operation_epsg_code);
+	EXPECT_EQ(2, info.source_dimension);
+	EXPECT_EQ(2, info.target_dimension);
+	EXPECT_EQ(0, info.is_identity);
+
+	// (latitude, longitude from Madrid) in EPSG 4903.
+	double const point[]{ 40.4, 0.0 };
+	double ed50Point[2]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), point, ed50Point, 1, nullptr)) << LastErrorMessage();
+	EXPECT_NEAR(40.4, ed50Point[0], 0.01);
+	EXPECT_NEAR(-3.69, ed50Point[1], 0.01);
+}
+
+TEST(CApiTransformation, OperationCodeThatDoesNotJoinTheCrsIsNotApplicable)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	crskit_transformation* transformation{};
+	EXPECT_EQ(CRSKIT_E_OPERATION_NOT_APPLICABLE, crskit_transformation_create(ed50.get(), etrs89.get(), 1026, &transformation));
+	EXPECT_NE(std::string::npos, LastErrorMessage().find("1026")) << LastErrorMessage();
+	EXPECT_EQ(nullptr, transformation);
+	EXPECT_EQ(CRSKIT_E_OPERATION_NOT_APPLICABLE, crskit_transformation_create(etrs89.get(), CreateFromEpsg(25830).get(), 1588, &transformation));
+	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_transformation_create(ed50.get(), etrs89.get(), -5, &transformation));
+}
+
+TEST(CApiTransformation, MissingGridFile)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	crskit_transformation* transformation{};
+	EXPECT_EQ(CRSKIT_E_GRID_FILE_NOT_FOUND, crskit_transformation_create(ed50.get(), etrs89.get(), 15932, &transformation));
+	auto const message = LastErrorMessage();
+	EXPECT_NE(std::string::npos, message.find("SPED2ETV2.gsb")) << message;
+	EXPECT_NE(std::string::npos, message.find("crskit_c_tests_empty_grid_directory")) << message;
+	EXPECT_EQ(nullptr, transformation);
+}
+
+TEST(CApiTransformation, Ed50UtmToEtrs89UtmWithHelmert1588AndItsInverse)
+{
+	auto const ed50Utm = CreateFromEpsg(23030);
+	auto const etrs89Utm = CreateFromEpsg(25830);
+	auto const transformation = CreateTransformation(ed50Utm.get(), etrs89Utm.get(), 1588);
+	ASSERT_NE(nullptr, transformation);
+	auto const info = TransformationInfo(transformation.get());
+	EXPECT_EQ(1588, info.operation_epsg_code);
+	auto const operations = ListOperations(ed50Utm.get(), etrs89Utm.get());
+	auto const* helmert = FindOperation(operations, 1588);
+	ASSERT_NE(nullptr, helmert);
+	EXPECT_EQ(helmert->accuracy, info.accuracy);
+
+	double const points[]{ 440000.0, 4474000.0, 500000.0, 4200000.0 };
+	double transformed[4]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), points, transformed, 2, nullptr)) << LastErrorMessage();
+	// ED50 to ETRS89 in Spain: about -110 m in easting and -200 m in northing.
+	EXPECT_NEAR(points[0] - 110.0, transformed[0], 30.0);
+	EXPECT_NEAR(points[1] - 207.0, transformed[1], 30.0);
+
+	crskit_transformation* inverseHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(transformation.get(), &inverseHandle)) << LastErrorMessage();
+	Transformation const inverse{ inverseHandle };
+	auto const inverseInfo = TransformationInfo(inverse.get());
+	EXPECT_EQ(1588, inverseInfo.operation_epsg_code);
+	double back[4]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), transformed, back, 2, nullptr));
+	for (auto i = 0; i < 4; ++i)
+		EXPECT_NEAR(points[i], back[i], 1e-3) << i;
+
+	// The inverse of the inverse transforms as the original.
+	crskit_transformation* againHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(inverse.get(), &againHandle));
+	Transformation const again{ againHandle };
+	double transformedAgain[4]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(again.get(), points, transformedAgain, 2, nullptr));
+	for (auto i = 0; i < 4; ++i)
+		EXPECT_EQ(transformed[i], transformedAgain[i]) << i;
+}
+
+TEST(CApiTransformation, HandlesCanBeReleasedInAnyOrder)
+{
+	auto ed50 = CreateFromEpsg(4230);
+	auto etrs89 = CreateFromEpsg(4258);
+	auto transformation = CreateTransformation(ed50.get(), etrs89.get(), 1588);
+	ASSERT_NE(nullptr, transformation);
+	crskit_transformation* inverseHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(transformation.get(), &inverseHandle));
+	Transformation inverse{ inverseHandle };
+
+	// The CRS and the forward transformation are released before the inverse is used.
+	ed50.reset();
+	etrs89.reset();
+	transformation.reset();
+	double const point[]{ 40.0, -3.0 };
+	double result[2]{};
+	EXPECT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), point, result, 1, nullptr)) << LastErrorMessage();
+	EXPECT_NEAR(40.0, result[0], 0.01);
+}
+
+TEST(CApiTransformation, ConversionWithoutDatumChange)
+{
+	auto const etrs89 = CreateFromEpsg(4258);
+	auto const utm = CreateFromEpsg(25830);
+	auto const conversion = CreateTransformation(etrs89.get(), utm.get(), 0);
+	ASSERT_NE(nullptr, conversion);
+	auto const info = TransformationInfo(conversion.get());
+	EXPECT_EQ(0, info.operation_epsg_code);
+	EXPECT_EQ(0, info.is_identity);
+	EXPECT_TRUE(std::isnan(info.accuracy));
+
+	auto const identity = CreateTransformation(etrs89.get(), etrs89.get(), 0);
+	EXPECT_EQ(1, TransformationInfo(identity.get()).is_identity);
+
+	// The dimensions are those of the math transform of crskit. When they differ, the arrays cannot be shared.
+	Transformation changesDimension;
+	for (auto const [sourceCode, targetCode] : { std::pair{ 4937, 4258 }, std::pair{ 4258, 4937 }, std::pair{ 4258, 4936 }, std::pair{ 4936, 4258 } })
+	{
+		auto const source = CreateFromEpsg(sourceCode);
+		auto const target = CreateFromEpsg(targetCode);
+		auto candidate = CreateTransformation(source.get(), target.get(), 0);
+		ASSERT_NE(nullptr, candidate);
+		auto const candidateInfo = TransformationInfo(candidate.get());
+		std::cout << "[ INFO ] " << sourceCode << " -> " << targetCode << ": " << candidateInfo.source_dimension << " -> " << candidateInfo.target_dimension << "\n";
+		if (candidateInfo.source_dimension != candidateInfo.target_dimension && nullptr == changesDimension)
+			changesDimension = std::move(candidate);
+	}
+	// crskit 0.8.3 gives the same dimension on both sides for these four pairs (2 for 4937 and 4258, 3 for 4936).
+	if (nullptr != changesDimension)
+	{
+		double point[3]{ 40.0, -3.0, 0.0 };
+		double other[3]{};
+		EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_transformation_transform(changesDimension.get(), point, point, 1, nullptr));
+		EXPECT_EQ(CRSKIT_OK, crskit_transformation_transform(changesDimension.get(), point, other, 1, nullptr)) << LastErrorMessage();
+	}
+}
+
+TEST(CApiTransformation, BatchWithAFailingPointAndInPlace)
+{
+	auto const ed50 = CreateFromEpsg(4230);
+	auto const etrs89 = CreateFromEpsg(4258);
+	auto const transformation = CreateTransformation(ed50.get(), etrs89.get(), 1588);
+	ASSERT_NE(nullptr, transformation);
+
+	double points[]{ 40.0, -3.0, std::nan(""), -3.0, 42.0, -1.0 };
+	double separate[6]{};
+	int32_t status[3]{ 99, 99, 99 };
+	ASSERT_EQ(CRSKIT_SOME_POINTS_FAILED, crskit_transformation_transform(transformation.get(), points, separate, 3, status));
+	EXPECT_EQ(CRSKIT_OK, status[0]);
+	EXPECT_EQ(CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, status[1]);
+	EXPECT_EQ(CRSKIT_OK, status[2]);
+	EXPECT_TRUE(std::isnan(separate[2]));
+	EXPECT_TRUE(std::isnan(separate[3]));
+	EXPECT_NE(std::string::npos, LastErrorMessage().find("Point 1")) << LastErrorMessage();
+
+	ASSERT_EQ(CRSKIT_SOME_POINTS_FAILED, crskit_transformation_transform(transformation.get(), points, points, 3, nullptr));
+	EXPECT_EQ(separate[0], points[0]);
+	EXPECT_EQ(separate[1], points[1]);
+	EXPECT_EQ(separate[4], points[4]);
+	EXPECT_EQ(separate[5], points[5]);
+}
+
+TEST(CApiTransformation, UnknownDatumCannotChangeDatum)
+{
+	auto const unknown = CreateGeographicFromEllipsoid("Hayford", 6378388.0, 297.0);
+	auto const etrs89 = CreateFromEpsg(4258);
+	crskit_transformation* transformation{};
+	auto const status = crskit_transformation_create(unknown.get(), etrs89.get(), 0, &transformation);
+	EXPECT_EQ(CRSKIT_E_TRANSFORMATION_NOT_FOUND, status) << LastErrorMessage();
+	EXPECT_EQ(nullptr, transformation);
+	crskit_transformation_release(transformation);
+}

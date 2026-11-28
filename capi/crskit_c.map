@@ -1,0 +1,8 @@
+/* Linker version script of libcrskit_c.so: only the crskit_* functions are exported. It also hides the template
+   instantiations and type information of libstdc++, whose headers set default visibility. */
+{
+    global:
+        crskit_*;
+    local:
+        *;
+};

@@ -183,6 +183,14 @@ namespace CrsKit::Epsg
 		}
 	};
 
+	// Ellipsoid of a geographic 2D CRS of the catalogue: semi-major axis in metres and e2 = 2f - f^2 (0 for a sphere).
+	struct Geographic2DCrsEllipsoid
+	{
+		int crsCode{};
+		double semiMajorAxisMetres{};
+		double eccentricitySquared{};
+	};
+
 	class SQliteProvider final : public IAuthorityProvider
 	{
 		std::shared_ptr<sqlite3> _db;
@@ -311,6 +319,62 @@ namespace CrsKit::Epsg
 			// The geographic 2D CRS based on this datum (e.g. datum 6230 ED50 -> CRS 4230). Used to look
 			// up the datum's transformation to WGS 84 when emitting TOWGS84. Returns 0 if there is none.
 			return ExecuteScalar<int>(std::format("SELECT COORD_REF_SYS_CODE FROM epsg_coordinatereferencesystem WHERE COORD_REF_SYS_KIND='geographic 2D' AND DEPRECATED=0 AND datum_code={} LIMIT 1", datumCode));
+		}
+
+		// The non-deprecated geocentric CRS with the lowest code whose datum has the given code; 0 when there is none.
+		auto GetGeocentricCrsCodeForDatum(int datumCode) -> int
+		{
+			return ExecuteScalar<int>(std::format("SELECT COORD_REF_SYS_CODE FROM epsg_coordinatereferencesystem WHERE COORD_REF_SYS_KIND='geocentric' AND DEPRECATED=0 AND datum_code={} ORDER BY COORD_REF_SYS_CODE LIMIT 1", datumCode));
+		}
+
+		// Codes of the non-deprecated projected CRSs with the given conversion and base CRS, sorted.
+		auto GetProjectedCrsCodesFromConversionCodeAndBaseCrsCode(int conversionCode, int geographicCrsCode) -> std::vector<int>
+		{
+			std::vector<int> codes;
+			Stmt const stmt{ _db.get(), std::format(
+				"SELECT COORD_REF_SYS_CODE FROM epsg_coordinatereferencesystem WHERE COORD_REF_SYS_KIND='projected' AND DEPRECATED=0 AND PROJECTION_CONV_CODE={} AND BASE_CRS_CODE={} ORDER BY COORD_REF_SYS_CODE",
+				conversionCode, geographicCrsCode) };
+			while (stmt.Step())
+				codes.push_back(stmt.ReadField<0, int>());
+			return codes;
+		}
+
+		// The ellipsoid of every non-deprecated geographic 2D CRS, sorted by CRS code. A datum ensemble takes the ellipsoid
+		// of its first member, as GetEllipsoidCodeForDatum does.
+		auto GetGeographic2DCrsEllipsoids() -> std::vector<Geographic2DCrsEllipsoid>
+		{
+			auto const sql = std::string{
+				"SELECT c.COORD_REF_SYS_CODE, e.SEMI_MAJOR_AXIS, e.INV_FLATTENING, e.SEMI_MINOR_AXIS, u.FACTOR_B, u.FACTOR_C "
+				"FROM epsg_coordinatereferencesystem c "
+				"JOIN epsg_datum d ON c.DATUM_CODE = d.DATUM_CODE "
+				"JOIN epsg_ellipsoid e ON e.ELLIPSOID_CODE = COALESCE(d.ELLIPSOID_CODE, (SELECT m.ELLIPSOID_CODE FROM epsg_datumensemblemember em JOIN epsg_datum m ON em.DATUM_CODE = m.DATUM_CODE WHERE em.DATUM_ENSEMBLE_CODE = d.DATUM_CODE LIMIT 1)) "
+				"JOIN epsg_unitofmeasure u ON e.UOM_CODE = u.UOM_CODE "
+				"WHERE c.COORD_REF_SYS_KIND = 'geographic 2D' AND c.DEPRECATED = 0 "
+				"ORDER BY c.COORD_REF_SYS_CODE" };
+
+			std::vector<Geographic2DCrsEllipsoid> ellipsoids;
+			Stmt const stmt{ _db.get(), sql };
+			while (stmt.Step())
+			{
+				auto const data = stmt.GetData();
+				auto const semiMajorAxis = TypeOrDefaultValue<double>(data.at("SEMI_MAJOR_AXIS"));
+				auto const factorB = TypeOrDefaultValue<double>(data.at("FACTOR_B"));
+				auto const factorC = TypeOrDefaultValue<double>(data.at("FACTOR_C"));
+				if (!semiMajorAxis || !factorB || !factorC || 0.0 == *factorC || 0.0 == *semiMajorAxis)
+					continue;
+
+				auto const inverseFlattening = TypeOrDefaultValue<double>(data.at("INV_FLATTENING"));
+				auto const semiMinorAxis = TypeOrDefaultValue<double>(data.at("SEMI_MINOR_AXIS"));
+				auto flattening = 0.0;
+				if (inverseFlattening && 0.0 != *inverseFlattening)
+					flattening = 1.0 / *inverseFlattening;
+				else if (semiMinorAxis)
+					flattening = (*semiMajorAxis - *semiMinorAxis) / *semiMajorAxis;
+
+				ellipsoids.push_back({ std::get<int>(data.at("COORD_REF_SYS_CODE")), *semiMajorAxis * *factorB / *factorC, 2 * flattening - flattening * flattening });
+			}
+
+			return ellipsoids;
 		}
 
 		auto GetAlias(int datumCode) -> std::string override

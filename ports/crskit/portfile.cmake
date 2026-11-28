@@ -21,6 +21,7 @@ vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
         -DDIGI21_BUILD_TESTS=OFF
+        -DDIGI21_BUILD_C_API=OFF
         -DDIGI21_INSTALL=ON
 )
 

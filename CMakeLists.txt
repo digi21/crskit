@@ -152,3 +152,13 @@ if(DIGI21_BUILD_TESTS)
     set_tests_properties(gigs PROPERTIES
         ENVIRONMENT "DIGI21_EPSG_SQLITE=${DIGI21_EPSG_SQLITE}")
 endif()
+
+# ---------------------------------------------------------------------------
+# C API (crskit_c, capi/): a self-contained shared library that exports only crskit_* C functions, and its tests
+# (crskit_c_tests) when DIGI21_BUILD_TESTS is on.
+# ---------------------------------------------------------------------------
+option(DIGI21_BUILD_C_API "Build the C API (crskit_c)" ON)
+
+if(DIGI21_BUILD_C_API)
+    add_subdirectory(capi)
+endif()
