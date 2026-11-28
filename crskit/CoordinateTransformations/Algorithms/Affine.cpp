@@ -11,7 +11,6 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 #pragma region Constructors
 
 	Affine::Affine(std::shared_ptr<IProjection> const& parameters, bool inverse)
-		: _inverse{inverse}
 	{
 		if (parameters->GetNumParameters() < 2)
 			throw std::runtime_error("NotEnoughParametersToInstantiateAffineMathTransform");
@@ -33,14 +32,18 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 				_matriz[j][i] = std::get<double>(parameters->GetParameter(parameterName).GetValue());
 			}
 		}
+
+		if (inverse)
+			_matriz = _matriz.ComputeInverse();
 	}
 
 	Affine::Affine(int _rows, int columns, Math::Matrix const& matriz, bool inverse)
 		: _matriz{matriz}
 		, _rows{_rows}
 		, _columns{columns}
-		, _inverse{inverse}
 	{
+		if (inverse)
+			_matriz = _matriz.ComputeInverse();
 	}
 
 	auto Affine::AffineMainDiagonalTransform(double value, unsigned int componentes) -> std::shared_ptr<Affine>
@@ -529,11 +532,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 			}
 		}
 
-		result += "]";
-		if (!_inverse)
-			return result;
-
-		return "INVERSE_MT[" + result + "]";
+		return result + "]";
 	}
 
 	auto Affine::GetSourceDimension() const -> int

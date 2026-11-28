@@ -21,12 +21,12 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		std::shared_ptr<IMathTransform> _inverseTransformation;
 		int _rows;
 		int _columns;
-		bool _inverse;
 #pragma endregion
 #pragma region Constructors
 
 	public:
 		Affine() = default;
+		// With inverse true the transform applies the inverse of the matrix (square matrices only).
 		Affine(int rows, int columns, Math::Matrix const& matriz, bool inverse);
 		Affine(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 
