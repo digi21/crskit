@@ -27,6 +27,7 @@ bld/
 /build-linux/
 /build-win/
 /build-asan/
+/build-tsan/
 /out/
 CMakeCache.txt
 CMakeFiles/

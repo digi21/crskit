@@ -19,8 +19,10 @@
      may be the same array when they have the same number of values per point. A non-finite input or output coordinate fails
      the point with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN.
    - Threads: the coordinate functions (crskit_projection_*, crskit_geodetic_to_geocentric, crskit_geocentric_to_geodetic,
-     crskit_transformation_transform, crskit_ntv2_grid_apply, crskit_geodesic_*) can run at the same time on the same handle
-     from several threads. The library mutex serialises handle creation, non-NULL handle release, WKT generation, CRS
+     crskit_transformation_transform, crskit_ntv2_grid_apply, crskit_geodesic_*) and the functions that only read a handle
+     (crskit_*_get_info, crskit_crs_get_name) take no lock and can run at the same time on the same handle from several
+     threads. Each thread provides separate storage for outputs. Coordinate calls also use separate point_status arrays when
+     point_status is not NULL. The library mutex serialises handle creation, non-NULL handle release, WKT generation, CRS
      equivalence checks, initialisation and EPSG database queries. A handle must not be released while another call uses it. */
 #ifndef CRSKIT_C_H
 #define CRSKIT_C_H
