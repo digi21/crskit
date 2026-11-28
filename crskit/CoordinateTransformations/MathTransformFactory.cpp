@@ -36,14 +36,16 @@ namespace CrsKit::CoordinateTransformations
 	auto MathTransformFactory::CreateFromWkt(Wkt::TokenWkt const& node, bool inverse) -> std::shared_ptr<IMathTransform>
 	{
 		if (node.GetName() == "INVERSE_MT")
-			return CreateFromWkt(node.GetChild(0), true);
+			return CreateFromWkt(node.GetChild(0), !inverse);
 
+		// The inverse of a concatenation applies the inverse of each child in the reverse order.
 		if (node.GetName() == "CONCAT_MT")
 		{
+			auto const childCount = node.GetChildCount();
 			vector<shared_ptr<IMathTransform>> transformations;
-			transformations.resize(node.GetChildCount());
-			for (auto i = 0u; i < node.GetChildCount(); i++)
-				transformations[i] = CreateFromWkt(node.GetChild(i), inverse);
+			transformations.resize(childCount);
+			for (auto i = 0u; i < childCount; i++)
+				transformations[i] = CreateFromWkt(node.GetChild(inverse ? childCount - 1 - i : i), inverse);
 			return make_shared<ConcatenatedTransform>(transformations);
 		}
 
@@ -51,7 +53,7 @@ namespace CrsKit::CoordinateTransformations
 		{
 			return make_shared<PassThrough>(
 				node.GetChild(0).GetInt(),
-				CreateFromWkt(node.GetChild(1), false));
+				CreateFromWkt(node.GetChild(1), inverse));
 		}
 
 		if (node.GetName() == "PARAM_MT")
