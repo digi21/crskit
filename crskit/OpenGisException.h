@@ -73,6 +73,13 @@ namespace CrsKit
 		using OpenGisException::OpenGisException;
 	};
 
+	// A caller-supplied limit (for example the number of subgrids or nodes of a grid file) was exceeded.
+	class _visibleCrsKit LimitExceededException : public OpenGisException
+	{
+	public:
+		using OpenGisException::OpenGisException;
+	};
+
 	// The object is valid but does not implement the requested computation (for example, the point scale factor of a
 	// projection that does not implement point scale factor computation).
 	class _visibleCrsKit OperationNotSupportedException : public OpenGisException

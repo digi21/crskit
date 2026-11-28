@@ -1,11 +1,15 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "../../CoordinateSystems/IProjection.h"
+#include "../../CrsKitExport.h"
 #include "../../Mathematics/Point.h"
 #include "../IMathTransform.h"
 
@@ -84,18 +88,30 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		int nLons; // number of points in longitude. The product of both must be GSCOUNT
 	};
 #pragma endregion
-	class Ntv2Grid
+	// Upper bounds applied while parsing an NTv2 grid; the default value of each member means no limit.
+	struct Ntv2Limits
+	{
+		std::int32_t maximumSubgridCount{ (std::numeric_limits<std::int32_t>::max)() };
+		std::int64_t maximumNodeCount{ (std::numeric_limits<std::int64_t>::max)() };
+	};
+
+	class _modeCrsKit Ntv2Grid
 	{
 #pragma region Private fields
 		std::string _fileName;
-		GridHeader _cab;
+		GridHeader _cab{};
 		std::vector<SubGrid> _subGrids;
 #pragma endregion
 
 #pragma region Implementation
 
 	public:
+		// Reads the file `GetDefaultContext()->dataDirectory + filePath` into memory and parses it.
 		Ntv2Grid(std::string const& filePath);
+		// Parses an NTv2 grid held in `bytes` (little-endian); the object keeps no reference to `bytes`.
+		// `name` identifies the grid in exception messages and in GetFileName().
+		// Throws UnsupportedFormatException for a malformed grid and LimitExceededException when `limits` is exceeded.
+		Ntv2Grid(std::span<std::byte const> bytes, std::string name, Ntv2Limits limits = {});
 #pragma endregion
 		auto GetFileName() const -> std::string;
 
@@ -105,6 +121,11 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		auto Direct(std::vector<Math::Point3D<double>> const& points) const -> std::vector<Math::Point3D<double>>;
 		auto Direct(Math::Point3D<double> const& point) const -> Math::Point3D<double>;
 		auto Inverse(std::vector<Math::Point3D<double>> const& points) const -> std::vector<Math::Point3D<double>>;
+
+	private:
+		// Index of the subgrid with the smallest LAT_INC among those containing the point (latitude and positive-west
+		// longitude in seconds); the lowest index on a tie, -1 when no subgrid contains the point.
+		auto SelectSubGrid(double latitudeSeconds, double positiveWestLongitudeSeconds) const -> int;
 	};
 
 	class Ntv2 final
