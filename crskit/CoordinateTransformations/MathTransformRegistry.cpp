@@ -589,13 +589,13 @@ namespace CrsKit
 			parameter("bin_node_increment_on_j_axis", ParameterType::Length, 8742) });
 
 		MathTransformGenerics::Register<A::PositionVectorTransformation>({
-			authorityOperation("EPSG", 1033),
+			mathTransform("position_vector_transformation"), authorityOperation("EPSG", 1033),
 			parameter("x_axis_translation", ParameterType::Length, 8605),
 			parameter("y_axis_translation", ParameterType::Length, 8606),
 			parameter("z_axis_translation", ParameterType::Length, 8607),
-			parameter("x_axis_rotation", ParameterType::Length, 8608),
-			parameter("y_axis_rotation", ParameterType::Length, 8609),
-			parameter("z_axis_rotation", ParameterType::Length, 8610),
+			parameter("x_axis_rotation", ParameterType::Angular, 8608),
+			parameter("y_axis_rotation", ParameterType::Angular, 8609),
+			parameter("z_axis_rotation", ParameterType::Angular, 8610),
 			parameter("scale_difference", ParameterType::Scalar, 8611) });
 
 		MathTransformGenerics::Register<A::VerticalOffset>({
