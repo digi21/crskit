@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "ConcatenatedTransform.h"
 #include <numeric>
+#include "../OpenGisException.h"
 
 using namespace std;
 using namespace CrsKit::Math;
@@ -16,6 +17,8 @@ namespace CrsKit::CoordinateTransformations
 	ConcatenatedTransform::ConcatenatedTransform(vector<shared_ptr<IMathTransform>> const& transformations)
 		: _transformations{transformations}
 	{
+		if (_transformations.empty())
+			throw OpenGisException{ "A concatenated transform needs at least one transform." };
 	}
 
 	auto ConcatenatedTransform::GetWkt() const -> std::string

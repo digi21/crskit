@@ -464,6 +464,10 @@ namespace CrsKit::Epsg
 
 	auto CoordinateTransformationAuthorityFactory::CreateCoordinateTransformBetweenGeocentricSystems(std::shared_ptr<GeocentricCoordinateSystem> const& source, std::shared_ptr<GeocentricCoordinateSystem> const& target, CoordinateTransformationOptions const& options) const -> std::shared_ptr<CoordinateTransformation>
 	{
+		// When the source and target datums are equal, create the transformation without a datum operation.
+		if (0 == source->GetHorizontalDatum()->CompareTo(target->GetHorizontalDatum()))
+			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems("", "", "", source, target, nullptr, false);
+
 		auto transformations = _provider->OperationCodesToTransformSystemAtoB(
 			CatalogueCode(*source), CatalogueCode(*target));
 

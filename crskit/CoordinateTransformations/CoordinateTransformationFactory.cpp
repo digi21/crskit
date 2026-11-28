@@ -242,6 +242,10 @@ namespace CrsKit::CoordinateTransformations
 		for (auto const& transformation : CreateTransformsFromSystemCompatibleWithTransformMethodsToSystem(target))
 			transformations.push_back(transformation);
 
+		// If transformations is empty, return a one-dimensional identity transformation that preserves the vertical coordinate.
+		if (transformations.empty())
+			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 1), authorityCode);
+
 		auto const concatenatedTransformation = make_shared<ConcatenatedTransform>(transformations);
 
 		if (inverse)
@@ -291,6 +295,10 @@ namespace CrsKit::CoordinateTransformations
 
 		for (auto const& transformation : CreateTransformsFromSystemCompatibleWithTransformMethodsToSystem(target))
 			transformations.push_back(transformation);
+
+		// If transformations is empty, return a three-dimensional identity transformation.
+		if (transformations.empty())
+			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 3), authorityCode);
 
 		auto const concatenatedTransformation = make_shared<ConcatenatedTransform>(transformations);
 

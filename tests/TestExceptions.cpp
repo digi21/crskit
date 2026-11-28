@@ -40,3 +40,27 @@ TEST(TypedExceptions, DerivedAreCatchableAsBase)
 	EXPECT_THROW((void)GetCoordinateSystemAuthorityFactory()->CreateLinearUnit(99999999), std::runtime_error);
 	EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt("this is not valid wkt"), std::exception);
 }
+
+// A concatenation without transforms has no dimensions, so the constructor rejects it.
+TEST(TypedExceptions, EmptyConcatenatedTransform)
+{
+	EXPECT_THROW((void)CoordinateTransformations::ConcatenatedTransform{ std::vector<std::shared_ptr<CoordinateTransformations::IMathTransform>>{} }, OpenGisException);
+}
+
+// A transformation from a coordinate reference system to itself preserves the coordinates and their dimension: vertical
+// (EPSG 5782, 5703) and geocentric (EPSG 4936, 4978).
+TEST(TypedExceptions, TransformationFromACrsToItself)
+{
+	for (auto const [epsgCode, dimension] : { std::pair{ 5782, 1 }, std::pair{ 5703, 1 }, std::pair{ 4936, 3 }, std::pair{ 4978, 3 } })
+	{
+		auto const crs = GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(epsgCode);
+		auto const transformation = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(crs, crs);
+		auto const mathTransform = transformation->GetMathTransform();
+		EXPECT_EQ(dimension, mathTransform->GetSourceDimension()) << epsgCode;
+		EXPECT_EQ(dimension, mathTransform->GetTargetDimension()) << epsgCode;
+		EXPECT_TRUE(mathTransform->GetIsIdentity()) << epsgCode;
+		std::vector<double> const point(dimension, 12.5);
+		EXPECT_EQ(point, mathTransform->Transform(point)) << epsgCode;
+		EXPECT_EQ(point, mathTransform->GetInverse()->Transform(point)) << epsgCode;
+	}
+}

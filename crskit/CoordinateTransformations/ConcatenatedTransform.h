@@ -24,8 +24,8 @@ namespace CrsKit::CoordinateTransformations
 		friend class CoordinateTransformationFactory;
 
 	public:
-		ConcatenatedTransform() = default;
 		ConcatenatedTransform(std::shared_ptr<IMathTransform> const& transform1, std::shared_ptr<IMathTransform> const& transform2);
+		// Throws OpenGisException when transformations is empty.
 		explicit ConcatenatedTransform(std::vector<std::shared_ptr<IMathTransform>> const& transformations);
 
 #pragma endregion

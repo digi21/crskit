@@ -302,3 +302,118 @@ TEST(CApiTransformation, UnknownDatumCannotChangeDatum)
 	EXPECT_EQ(nullptr, transformation);
 	crskit_transformation_release(transformation);
 }
+
+namespace
+{
+	// Creates a transformation from the CRS to itself and checks that it does not change the point.
+	auto ExpectIdentityTransformation(crskit_crs const* source, crskit_crs const* target, std::vector<double> const& point, double tolerance, std::string const& description) -> void
+	{
+		SCOPED_TRACE(description);
+		crskit_transformation* transformationHandle{};
+		ASSERT_EQ(CRSKIT_OK, crskit_transformation_create(source, target, 0, &transformationHandle)) << LastErrorMessage();
+		Transformation const transformation{ transformationHandle };
+		auto const info = TransformationInfo(transformation.get());
+		ASSERT_EQ(static_cast<int32_t>(point.size()), info.source_dimension);
+		ASSERT_EQ(static_cast<int32_t>(point.size()), info.target_dimension);
+
+		std::vector<double> result(point.size());
+		ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), point.data(), result.data(), 1, nullptr)) << LastErrorMessage();
+		for (std::size_t pointCoordinateIndex = 0; pointCoordinateIndex < point.size(); ++pointCoordinateIndex)
+			EXPECT_NEAR(point[pointCoordinateIndex], result[pointCoordinateIndex], tolerance) << pointCoordinateIndex;
+
+		crskit_transformation* inverseTransformationHandle{};
+		ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(transformation.get(), &inverseTransformationHandle)) << LastErrorMessage();
+		Transformation const inverse{ inverseTransformationHandle };
+		ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), point.data(), result.data(), 1, nullptr)) << LastErrorMessage();
+		for (std::size_t pointCoordinateIndex = 0; pointCoordinateIndex < point.size(); ++pointCoordinateIndex)
+			EXPECT_NEAR(point[pointCoordinateIndex], result[pointCoordinateIndex], tolerance) << pointCoordinateIndex;
+	}
+
+	struct SameCrsCase
+	{
+		int32_t epsgCode;
+		std::vector<double> point;
+		double tolerance;
+	};
+}
+
+namespace
+{
+	// Each EPSG CRS to itself, with the same handle and with two handles.
+	auto ExpectIdentityTransformationForEachEpsgCrs(std::vector<SameCrsCase> const& cases) -> void
+	{
+		for (auto const& sameCrsCase : cases)
+		{
+			auto const firstCrs = CreateFromEpsg(sameCrsCase.epsgCode);
+			auto const secondCrs = CreateFromEpsg(sameCrsCase.epsgCode);
+			ASSERT_NE(nullptr, firstCrs);
+			ASSERT_NE(nullptr, secondCrs);
+			ExpectIdentityTransformation(firstCrs.get(), firstCrs.get(), sameCrsCase.point, sameCrsCase.tolerance, "EPSG " + std::to_string(sameCrsCase.epsgCode) + ", same handle");
+			ExpectIdentityTransformation(firstCrs.get(), secondCrs.get(), sameCrsCase.point, sameCrsCase.tolerance, "EPSG " + std::to_string(sameCrsCase.epsgCode) + ", two handles");
+		}
+	}
+}
+
+TEST(CApiTransformation, TransformationFromAGeographicOrProjectedCrsToItselfIsTheIdentity)
+{
+	// Geographic coordinate reference systems in two and three dimensions, and projected coordinate reference systems with
+	// axes ordered as easting/northing or northing/easting.
+	ExpectIdentityTransformationForEachEpsgCrs({
+		{ 4258, { 40.0, -3.0 }, 1e-12 },
+		{ 4326, { 40.0, -3.0 }, 1e-12 },
+		{ 4937, { 40.0, -3.0, 100.0 }, 1e-9 },
+		{ 4979, { 40.0, -3.0, 100.0 }, 1e-9 },
+		{ 25830, { 440000.0, 4474000.0 }, 1e-4 },
+		{ 3035, { 2000000.0, 3300000.0 }, 1e-4 },
+	});
+}
+
+TEST(CApiTransformation, TransformationFromAGeocentricCrsToItselfIsTheIdentity)
+{
+	ExpectIdentityTransformationForEachEpsgCrs({
+		{ 4936, { 4850000.0, -250000.0, 4120000.0 }, 1e-6 },
+		{ 4978, { 4850000.0, -250000.0, 4120000.0 }, 1e-6 },
+	});
+}
+
+TEST(CApiTransformation, TransformationFromAVerticalCrsToItselfIsTheIdentity)
+{
+	// Transforming EPSG:5706 to itself preserves the sign of the depth coordinate.
+	ExpectIdentityTransformationForEachEpsgCrs({
+		{ 5782, { 12.5 }, 1e-12 },
+		{ 5703, { 12.5 }, 1e-12 },
+		{ 5773, { 12.5 }, 1e-12 },
+		{ 5706, { 12.5 }, 1e-12 },
+	});
+}
+
+TEST(CApiTransformation, TransformationFromACrsWithoutEpsgCodeToItselfIsTheIdentity)
+{
+	auto const geographic = CreateGeographicFromEllipsoid("Hayford", 6378388.0, 297.0);
+	ExpectIdentityTransformation(geographic.get(), geographic.get(), { 40.0, -3.0 }, 1e-12, "geographic from ellipsoid");
+
+	crskit_projection_parameters parameters{};
+	parameters.method_epsg_code = CRSKIT_METHOD_TRANSVERSE_MERCATOR;
+	parameters.central_meridian = -3.0;
+	parameters.scale_factor = 0.9996;
+	parameters.false_easting = 500000.0;
+	auto const projected = CreateProjected(geographic.get(), parameters);
+	ASSERT_NE(nullptr, projected);
+	ExpectIdentityTransformation(projected.get(), projected.get(), { 440000.0, 4474000.0 }, 1e-4, "projected without code");
+
+	// ED50 has no EPSG geocentric CRS, so the geocentric CRS has no code.
+	auto const ed50 = CreateFromEpsg(4230);
+	crskit_crs* geocentricHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_crs_create_geocentric(ed50.get(), &geocentricHandle)) << LastErrorMessage();
+	Crs const geocentric{ geocentricHandle };
+	ExpectIdentityTransformation(geocentric.get(), geocentric.get(), { 4850000.0, -250000.0, 4120000.0 }, 1e-6, "geocentric without code");
+}
+
+TEST(CApiTransformation, TransformationFromACompoundCrsToItselfIsTheIdentity)
+{
+	crskit_crs* compoundCrsHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_crs_create_from_wkt(CompoundProjectedAndVerticalWkt2().c_str(), &compoundCrsHandle)) << LastErrorMessage();
+	Crs const compound{ compoundCrsHandle };
+	ASSERT_EQ(CRSKIT_CRS_KIND_COMPOUND, CrsInfo(compound.get()).kind);
+	ExpectIdentityTransformation(compound.get(), compound.get(), { 440000.0, 4474000.0, 20.0 }, 1e-4, "compound");
+}
