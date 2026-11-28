@@ -26,6 +26,7 @@
 #include "Algorithms/LambertConformalConic2SP.h"
 #include "Algorithms/LambertConicConformalVariants.h"
 #include "Algorithms/LongitudeRotation.h"
+#include "Algorithms/MadridToEd50Polynomial.h"
 #include "Algorithms/Mercator1Sp.h"
 #include "Algorithms/Mercator2Sp.h"
 #include "Algorithms/MolodenskyBadekas.h"
@@ -539,6 +540,18 @@ namespace CrsKit
 		MathTransformGenerics::Register<A::LongitudeRotation>({
 			mathTransform("longitude_rotation"), authorityOperation("EPSG", 9601),
 			parameter("rotation", ParameterType::Angular, 8602) });
+
+		MathTransformGenerics::Register<A::MadridToEd50Polynomial>({
+			mathTransform("Madrid_to_ED50_polynomial"), authorityOperation("EPSG", 9617),
+			parameter("A0", ParameterType::Scalar, 8623),
+			parameter("A1", ParameterType::Scalar, 8624),
+			parameter("A2", ParameterType::Scalar, 8625),
+			parameter("A3", ParameterType::Scalar, 8626),
+			parameter("B00", ParameterType::Angular, 8638),
+			parameter("B0", ParameterType::Scalar, 8639),
+			parameter("B1", ParameterType::Scalar, 8640),
+			parameter("B2", ParameterType::Scalar, 8641),
+			parameter("B3", ParameterType::Scalar, 8642) });
 
 		MathTransformGenerics::Register<A::MolodenskyBadekas>({
 			mathTransform("molodensky_badekas"), authorityOperation("EPSG", 9636),

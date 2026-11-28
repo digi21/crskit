@@ -67,7 +67,6 @@ namespace
 	// Methods excluded because EPSG marks them as not reversible (REVERSE_OP = 0) and catalogues the reverse direction as
 	// another operation, with the reason of each exclusion. crskit does not implement any of the excluded methods.
 	std::map<int, std::string_view> const kExclusionReasonsByMethod{
-		{ 9617, "Madrid to ED50 polynomial: EPSG defines the coefficients for transforming coordinates from the source CRS to the target CRS only" },
 		{ 9620, "Norway Offshore Interpolation: interpolates between two operations in one direction only" },
 		{ 9634, "Maritime Provinces polynomial interpolation: EPSG defines the coefficients for transforming coordinates from the source CRS to the target CRS only" },
 		{ 9645, "General polynomial of degree 2: EPSG defines the coefficients for transforming coordinates from the source CRS to the target CRS only" },

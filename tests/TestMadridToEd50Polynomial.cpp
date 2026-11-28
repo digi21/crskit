@@ -1,0 +1,193 @@
+// MadridToEd50Polynomial, the Madrid to ED50 polynomial of the European Petroleum Survey Group (EPSG) method 9617, from
+// the formula of document 373-7-2 of the International Association of Oil & Gas Producers (IOGP)
+// (EPSG Guidance Note 7-2), section 2.3.1.3. The expected values come from the polynomial written in this file from
+// that text with the coefficients of operations 1026 (mean for Spain) and 1027 (north of Spain), not from crskit.
+
+#include <array>
+#include <format>
+
+#include "TestBase.h"
+#include "../crskit/CoordinateTransformations/CoordinateOperation.h"
+
+using namespace CrsKit;
+using namespace CrsKit::CoordinateSystems;
+using namespace CrsKit::CoordinateTransformations;
+
+namespace
+{
+	constexpr int kMadrid1870MadridCode = 4903;
+	constexpr int kEd50Code = 4230;
+
+	struct PolynomialCoefficients
+	{
+		double a0, a1, a2, a3, b00, b0, b1, b2, b3;
+	};
+
+	// Operation 1026, Madrid 1870 (Madrid) to ED50 (1), mean for all Spain. B00 in arc-seconds.
+	constexpr PolynomialCoefficients kOperation1026{ 8.4386918, -0.0972, -0.03672, 4.06e-05, -13276.58, 2.6620443, 0.07992, -0.0036, -1.09e-05 };
+	// Operation 1027, Madrid 1870 (Madrid) to ED50 (2), north of Spain.
+	constexpr PolynomialCoefficients kOperation1027{ 11.328779, -0.1674, -0.03852, 3.79e-05, -13276.58, 2.5079425, 0.08352, -0.00864, -3.8e-06 };
+
+	// Position in decimal degrees; the longitude is measured from the Madrid meridian for a Madrid 1870 (Madrid) position and
+	// from Greenwich for an ED50 position.
+	struct Position
+	{
+		double latitude;
+		double longitude;
+	};
+
+	// Points over mainland Spain, with the longitude measured from the Madrid meridian.
+	constexpr std::array<Position, 10> kPositions{ {
+		{ 36.7, -2.0 }, { 37.4, -2.3 }, { 38.0, 0.5 }, { 39.5, 1.5 }, { 40.4, 0.0 },
+		{ 41.4, 5.6 }, { 42.6, 3.7 }, { 43.3, -3.0 }, { 41.0, -2.0 }, { 39.0, -3.5 } } };
+
+	// Polynomial of the Guidance Note with the gravity-related height Hs = 0 m: returns the ED50 position, longitude from
+	// Greenwich, in decimal degrees.
+	auto ApplyGuidanceNotePolynomial(PolynomialCoefficients const& coefficients, Position const& position) -> Position
+	{
+		auto const deltaLatitudeArcSeconds = coefficients.a0 + coefficients.a1 * position.latitude + coefficients.a2 * position.longitude;
+		auto const deltaLongitudeArcSeconds = coefficients.b00 + coefficients.b0 + coefficients.b1 * position.latitude + coefficients.b2 * position.longitude;
+		return { position.latitude + deltaLatitudeArcSeconds / 3600.0, position.longitude + deltaLongitudeArcSeconds / 3600.0 };
+	}
+
+	// Well-Known Text (WKT) representation of the math transform with the supplied coefficients; B00 in degrees, as the catalogue parameters reach the transform.
+	auto CreateWkt(PolynomialCoefficients const& coefficients) -> std::string
+	{
+		return std::format(
+			"PARAM_MT[\"Madrid_to_ED50_polynomial\",PARAMETER[\"A0\",{}],PARAMETER[\"A1\",{}],PARAMETER[\"A2\",{}],PARAMETER[\"A3\",{}],"
+			"PARAMETER[\"B00\",{:.17g}],PARAMETER[\"B0\",{}],PARAMETER[\"B1\",{}],PARAMETER[\"B2\",{}],PARAMETER[\"B3\",{}]]",
+			coefficients.a0, coefficients.a1, coefficients.a2, coefficients.a3, coefficients.b00 / 3600.0, coefficients.b0, coefficients.b1, coefficients.b2, coefficients.b3);
+	}
+
+	auto CreateOperationSelectionOptions(int operationCode) -> CoordinateTransformationOptions
+	{
+		return CoordinateTransformationOptions{ .selectOperation = [operationCode](std::string const&, std::string const&, std::vector<CoordinateOperation> const&) { return operationCode; } };
+	}
+
+	auto CreateCatalogueTransformation(int sourceCode, int targetCode, int operationCode)
+	{
+		auto const factory = GetCoordinateSystemAuthorityFactory();
+		return GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+			factory->CreateCoordinateSystem(sourceCode), factory->CreateCoordinateSystem(targetCode), CreateOperationSelectionOptions(operationCode));
+	}
+}
+
+// Worked example of the Guidance Note: north zone coefficients, latitude 42 deg 38' 52.77" N = 42.647992 degrees and
+// longitude 3 deg 39' 34.57" E of Madrid = 3.659603 degrees. The Guidance Note prints dLatitude = +4.05" and, after
+// correcting its B1 coefficient to 0.08352 as the EPSG dataset does, dLongitude = -13270.54" and a longitude of
+// 0 deg 01' 35.97" W of Greenwich.
+TEST(MadridToEd50Polynomial, GuidanceNoteExampleMatchesEpsgCorrectedValues)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1027));
+	auto const point = transform->Transform({ 3.659603, 42.647992 });
+	ASSERT_EQ(2u, point.size());
+
+	// Printed to 0.01 arc-second, 2.8e-6 degrees.
+	EXPECT_NEAR(42.647992 + 4.05 / 3600.0, point[1], 5e-6);
+	EXPECT_NEAR(3.659603 - 13270.54 / 3600.0, point[0], 5e-6);
+	EXPECT_NEAR(-(1.0 / 60.0 + 35.97 / 3600.0), point[0], 5e-6);
+}
+
+// The result of the transform equals the polynomial of the Guidance Note at ten points over mainland Spain.
+TEST(MadridToEd50Polynomial, TransformMatchesGuidanceNotePolynomialOverSpain)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1026));
+	for (auto const& position : kPositions)
+	{
+		auto const expected = ApplyGuidanceNotePolynomial(kOperation1026, position);
+		auto const point = transform->Transform({ position.longitude, position.latitude });
+		ASSERT_EQ(2u, point.size());
+		EXPECT_NEAR(expected.longitude, point[0], 1e-9) << position.latitude << ' ' << position.longitude;
+		EXPECT_NEAR(expected.latitude, point[1], 1e-9) << position.latitude << ' ' << position.longitude;
+	}
+}
+
+// The inverse returns the Madrid position whose forward transformation is the input point, to 1e-11 degrees.
+TEST(MadridToEd50Polynomial, InverseReturnsTheMadridPositionOfTheForwardResult)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1026));
+	auto const inverse = transform->GetInverse();
+	for (auto const& position : kPositions)
+	{
+		auto const ed50 = ApplyGuidanceNotePolynomial(kOperation1026, position);
+		auto const point = inverse->Transform({ ed50.longitude, ed50.latitude });
+		ASSERT_EQ(2u, point.size());
+		EXPECT_NEAR(position.longitude, point[0], 1e-11) << position.latitude << ' ' << position.longitude;
+		EXPECT_NEAR(position.latitude, point[1], 1e-11) << position.latitude << ' ' << position.longitude;
+
+		// The inverse of the inverse is the forward transformation.
+		auto const ed50CoordinatesFromInverseOfInverse = inverse->GetInverse()->Transform({ position.longitude, position.latitude });
+		EXPECT_NEAR(ed50.longitude, ed50CoordinatesFromInverseOfInverse[0], 1e-9);
+		EXPECT_NEAR(ed50.latitude, ed50CoordinatesFromInverseOfInverse[1], 1e-9);
+	}
+}
+
+// The WKT of the transform and of its inverse create transforms that return the same coordinates.
+TEST(MadridToEd50Polynomial, WktRoundTripKeepsTheCoordinates)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1026));
+	auto const reparsed = GetMathTransformFactory()->CreateFromWkt(transform->GetWkt());
+	auto const reparsedInverse = GetMathTransformFactory()->CreateFromWkt(transform->GetInverse()->GetWkt());
+	for (auto const& position : kPositions)
+	{
+		auto const expected = transform->Transform({ position.longitude, position.latitude });
+		auto const point = reparsed->Transform({ position.longitude, position.latitude });
+		EXPECT_NEAR(expected[0], point[0], 1e-12);
+		EXPECT_NEAR(expected[1], point[1], 1e-12);
+
+		auto const restoredMadridCoordinates = reparsedInverse->Transform(expected);
+		EXPECT_NEAR(position.longitude, restoredMadridCoordinates[0], 1e-11);
+		EXPECT_NEAR(position.latitude, restoredMadridCoordinates[1], 1e-11);
+	}
+}
+
+// Madrid 1870 (Madrid) and ED50 have three catalogue operations between them (1026, 1027 and 1028), so the factory asks the
+// callback to choose; with operation 1026 selected, the transformation takes (latitude, longitude from Madrid) in degrees and
+// returns (latitude, longitude from Greenwich) in degrees.
+TEST(MadridToEd50Polynomial, CatalogueOperation1026ReproducesGuidanceNotePolynomial)
+{
+	auto const transformation = CreateCatalogueTransformation(kMadrid1870MadridCode, kEd50Code, 1026);
+	EXPECT_EQ("1026", transformation->GetAuthorityCode());
+	auto const mathTransform = transformation->GetMathTransform();
+	for (auto const& position : kPositions)
+	{
+		auto const expected = ApplyGuidanceNotePolynomial(kOperation1026, position);
+		auto const point = mathTransform->Transform({ position.latitude, position.longitude });
+		ASSERT_EQ(2u, point.size());
+		EXPECT_NEAR(expected.latitude, point[0], 1e-9) << position.latitude << ' ' << position.longitude;
+		EXPECT_NEAR(expected.longitude, point[1], 1e-9) << position.latitude << ' ' << position.longitude;
+	}
+}
+
+// The catalogue transformation for operation 1027 reproduces the Guidance Note example with B1 corrected to the EPSG value 0.08352.
+TEST(MadridToEd50Polynomial, CatalogueOperation1027ReproducesGuidanceNoteExample)
+{
+	auto const point = CreateCatalogueTransformation(kMadrid1870MadridCode, kEd50Code, 1027)->GetMathTransform()->Transform({ 42.647992, 3.659603 });
+	ASSERT_EQ(2u, point.size());
+	EXPECT_NEAR(42.647992 + 4.05 / 3600.0, point[0], 5e-6);
+	EXPECT_NEAR(3.659603 - 13270.54 / 3600.0, point[1], 5e-6);
+}
+
+// The transformation from ED50 to Madrid 1870 (Madrid) uses the inverse of operation 1026 and returns the starting
+// position, with the longitude from Madrid, to 1e-11 degrees.
+TEST(MadridToEd50Polynomial, CatalogueOperation1026InverseReturnsToTheMadridPosition)
+{
+	auto const transformation = CreateCatalogueTransformation(kEd50Code, kMadrid1870MadridCode, 1026);
+	auto const mathTransform = transformation->GetMathTransform();
+	for (auto const& position : kPositions)
+	{
+		auto const ed50 = ApplyGuidanceNotePolynomial(kOperation1026, position);
+		auto const point = mathTransform->Transform({ ed50.latitude, ed50.longitude });
+		ASSERT_EQ(2u, point.size());
+		EXPECT_NEAR(position.latitude, point[0], 1e-11) << position.latitude << ' ' << position.longitude;
+		EXPECT_NEAR(position.longitude, point[1], 1e-11) << position.latitude << ' ' << position.longitude;
+	}
+}
+
+// Without an operation selection callback, CreateFromCoordinateSystems from EPSG:4903 to EPSG:4230 throws MultipleTransformationsFoundException.
+TEST(MadridToEd50Polynomial, WithoutOperationSelectionFactoryThrowsMultipleTransformationsFoundException)
+{
+	auto const factory = GetCoordinateSystemAuthorityFactory();
+	EXPECT_THROW(static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+		factory->CreateCoordinateSystem(kMadrid1870MadridCode), factory->CreateCoordinateSystem(kEd50Code))), MultipleTransformationsFoundException);
+}
