@@ -39,6 +39,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 #pragma region MapProjectionBase members
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		[[nodiscard]] auto SupportsPointScaleFactorAndConvergence() const -> bool override { return true; }
+		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 #pragma endregion
 #pragma region IMathTransform members
 

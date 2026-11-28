@@ -70,6 +70,7 @@ namespace CrsKit
 #include "CoordinateSystems/IProjection.h"
 #include "CoordinateSystems/IProjectedCoordinateSystem.h"
 #include "CoordinateSystems/ProjectedCoordinateSystem.h"
+#include "CoordinateSystems/PointScaleFactor.h"
 #include "CoordinateSystems/IVerticalDatum.h"
 #include "CoordinateSystems/IVerticalCoordinateSystem.h"
 #include "CoordinateSystems/VerticalCoordinateSystem.h"

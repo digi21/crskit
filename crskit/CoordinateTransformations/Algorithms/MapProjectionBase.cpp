@@ -13,6 +13,11 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 	}
 
+	auto MapProjectionBase::GetPointScaleFactorAndConvergence(double, double) const -> PointScaleFactorAndConvergence
+	{
+		throw OperationNotSupportedException("This projection does not implement the point scale factor and the meridian convergence.");
+	}
+
 	auto MapProjectionBase::RefineReverse(double x, double y, double& lambda, double& phi) const -> void
 	{
 		constexpr double h = 1e-7;  // radians, about 0.6 m: the step of the numerical Jacobian

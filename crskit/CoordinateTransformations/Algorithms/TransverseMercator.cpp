@@ -199,6 +199,53 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 							(D - (1 + 2*T1 + C1)*D*D*D/6 + (5 - 2*C1 + 28*T1 - 3*C1*C1 + 8*e_2 + 24*T1*T1)*D*D*D*D*D/120)/cos(phi1));
 #endif
 	}
+
+	auto TransverseMercator::SupportsPointScaleFactorAndConvergence() const -> bool
+	{
+#ifdef _FORMULAS_JHS
+		return true;
+#else
+		return false;
+#endif
+	}
+
+	auto TransverseMercator::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+#ifdef _FORMULAS_JHS
+		// Gauss-Schreiber projection of the conformal sphere (beta, dLambda) -> (xi0, eta0), followed by the Kruger series
+		// of Geo2Proj, whose derivative is p - i q (Karney 2011, "Transverse Mercator with an accuracy of a few nanometers",
+		// section 2). Defined for |dLambda| < 90 deg; k is infinite at the edge of that domain.
+		auto const psi = asinh(tan(phi));
+		auto const Q = psi - _e * atanh(_e * sin(phi));
+		auto const beta = atan(sinh(Q));
+		auto const dLambda = LongitudeFromOrigin(lambda, _lambdaO);
+
+		auto const eta0 = atanh(cos(beta) * sin(dLambda));
+		auto const xi0 = asin(clampToUnit(sin(beta) * cosh(eta0)));
+
+		double const krugerCoefficients[] = { _h1, _h2, _h3, _h4 };
+		auto p = 1.0;
+		auto q = 0.0;
+		for (auto krugerTermIndex = 1; krugerTermIndex <= 4; ++krugerTermIndex)
+		{
+			p += 2 * krugerTermIndex * krugerCoefficients[krugerTermIndex - 1] * cos(2 * krugerTermIndex * xi0) * cosh(2 * krugerTermIndex * eta0);
+			q += 2 * krugerTermIndex * krugerCoefficients[krugerTermIndex - 1] * sin(2 * krugerTermIndex * xi0) * sinh(2 * krugerTermIndex * eta0);
+		}
+
+		// Scale: series (B / a) * |p - i q| times the scale cosh(eta0) of the spherical map times the scale
+		// cos(beta) * sqrt(1 - e2 sin2(phi)) / cos(phi) from the ellipsoid to the conformal sphere; cos(beta) / cos(phi) is
+		// written cosh(psi) / cosh(Q), which stays finite at the poles.
+		auto const sinPhi = sin(phi);
+		auto const scaleFactor = _kO * (_B / _a) * sqrt(1.0 - _e * _e * sinPhi * sinPhi) * (cosh(psi) / cosh(Q)) * hypot(p, q) * cosh(eta0);
+
+		// Convergence of the spherical map plus the argument of the series derivative: arg(p - i q) = -atan2(q, p) on the
+		// (northing, easting) plane, and grid north is measured clockwise from true north.
+		auto const convergence = atan2(sin(beta) * sin(dLambda), cos(dLambda)) + atan2(q, p);
+		return { scaleFactor, convergence };
+#else
+		return MapProjectionBase::GetPointScaleFactorAndConvergence(lambda, phi);
+#endif
+	}
 #pragma endregion
 #pragma region IMathTransform members
 	auto TransverseMercator::GetInverse() -> std::shared_ptr<IMathTransform>

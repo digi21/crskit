@@ -49,6 +49,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		y = _falseNorthing + _rf - r * cos(theta);
 	}
 
+	auto LambertConformalConic2SP::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// Snyder (1987), Map Projections - A Working Manual, chapter 15: k = r n / (a m) and gamma = n * dLambda.
+		auto const t = tan(M_PI / 4.0 - phi / 2.0) / pow((1.0 - _e * sin(phi)) / (1.0 + _e * sin(phi)), _e / 2.0);
+		auto const r = _semiMajorAxis * _f * pow(t, _n);
+		auto const m = cos(phi) / sqrt(1.0 - _e * _e * pow(sin(phi), 2.0));
+		return { r * _n / (_semiMajorAxis * m), _n * LongitudeFromOrigin(lambda, _falseOriginLongitude) };
+	}
+
 	auto LambertConformalConic2SP::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		auto const r = (_n >= 0 ? 1.0 : -1.0) * sqrt(pow(x - _falseEasting, 2.0) + pow(_rf - (y - _falseNorthing), 2.0));

@@ -40,6 +40,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		y = _falseNorthing + _semiMajorAxis * _k0 * log(tan(M_PI / 4 + phi / 2) * pow((1 - _e * sin(phi)) / (1 + _e * sin(phi)), (_e / 2)));
 	}
 
+	auto Mercator1Sp::GetPointScaleFactorAndConvergence(double, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// Snyder (1987), Map Projections - A Working Manual, chapter 7: k = k0 sqrt(1 - e2 sin2(phi)) / cos(phi), infinite at
+		// the poles. Meridians are parallel to grid north, so gamma is 0.
+		return { _k0 * sqrt(1.0 - _e2 * pow(sin(phi), 2.0)) / cos(phi), 0.0 };
+	}
+
 	auto Mercator1Sp::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		auto const t = pow(M_E, (_falseNorthing - y) / (_semiMajorAxis * _k0));
