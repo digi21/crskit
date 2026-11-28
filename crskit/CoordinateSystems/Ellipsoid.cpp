@@ -25,7 +25,7 @@ namespace CrsKit::CoordinateSystems
 			return GetCoordinateSystemAuthorityFactory()->CreateEllipsoid(authorityCode);
 
 		// Built from the pieces; the authority (EPSG or otherwise), when present, is kept as metadata.
-		return CreateFromSemiMajorAxisInverseFlattening(
+		return CreateFromSemiMajorAxisInverseFlatteningWithWktValidation(
 			tokenSpheroid.GetChild(0).GetString(),
 			authority,
 			authorityCode,
@@ -55,6 +55,16 @@ namespace CrsKit::CoordinateSystems
 		ellipsoid._computedInverseFlattening = false;
 
 		return ellipsoid;
+	}
+
+	auto Ellipsoid::CreateFromSemiMajorAxisInverseFlatteningWithWktValidation(std::string const& name, std::string const& authority, int code, double semiMajorAxis, double inverseFlattening, LinearUnit const& linearUnit) -> Ellipsoid
+	{
+		if (!std::isfinite(semiMajorAxis) || !(semiMajorAxis > 0.0))
+			throw WktParseException(std::format("The semi-major axis {} of the ellipsoid '{}' must be finite and greater than 0.", semiMajorAxis, name));
+		if (!std::isfinite(inverseFlattening) || (0.0 != inverseFlattening && !(inverseFlattening > 1.0)))
+			throw WktParseException(std::format("The inverse flattening {} of the ellipsoid '{}' must be 0 or finite and greater than 1.", inverseFlattening, name));
+
+		return CreateFromSemiMajorAxisInverseFlattening(name, authority, code, semiMajorAxis, inverseFlattening, linearUnit);
 	}
 
 	auto Ellipsoid::GetSemiMinorAxis() const -> double

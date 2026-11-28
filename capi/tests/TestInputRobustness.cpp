@@ -1,4 +1,5 @@
-// Tests that excessive WKT nesting returns CRSKIT_E_WKT_PARSE.
+// Tests the status returned for deeply nested WKT, numbers out of range in WKT, ellipsoids that WKT describes with invalid
+// values, names that the C API rejects, and pairs of coordinate reference systems with no transformation.
 
 #include <algorithm>
 #include <chrono>
@@ -55,6 +56,17 @@ namespace
 	{
 		*crs = nullptr;
 		return crskit_crs_create_from_wkt(wkt.c_str(), crs);
+	}
+
+	auto CreateGeographicWkt1(std::string const& semiMajorAxis, std::string const& inverseFlattening) -> std::string
+	{
+		return "GEOGCS[\"g\",DATUM[\"d\",SPHEROID[\"s\"," + semiMajorAxis + "," + inverseFlattening + "]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+	}
+
+	auto CreateGeographicWkt2(std::string const& semiMajorAxis, std::string const& inverseFlattening) -> std::string
+	{
+		return "GEOGCRS[\"g\",DATUM[\"d\",ELLIPSOID[\"e\"," + semiMajorAxis + "," + inverseFlattening + ",LENGTHUNIT[\"metre\",1]]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],"
+			"CS[ellipsoidal,2],AXIS[\"latitude\",north,ORDER[1]],AXIS[\"longitude\",east,ORDER[2]],ANGLEUNIT[\"degree\",0.0174532925199433]]";
 	}
 
 	auto GetWkt(crskit_crs const* crs, int32_t version) -> std::string
@@ -160,4 +172,119 @@ TEST(CApiWktRobustness, CompoundCrsWithAProjectedCrsInWkt2StillParses)
 	Crs const crs{ handle };
 	EXPECT_EQ(CRSKIT_CRS_KIND_COMPOUND, CrsInfo(crs.get()).kind);
 	EXPECT_EQ(3, CrsInfo(crs.get()).dimension);
+}
+TEST(CApiWktRobustness, NumberOutOfRangeOrMalformedIsAWktParseError)
+{
+	crskit_crs* crs{};
+	ASSERT_EQ(CRSKIT_OK, CreateFromWkt(CreateGeographicWkt1("6378137", "298.257222101"), &crs)) << LastErrorMessage();
+	crskit_crs_release(crs);
+
+	for (auto const* number : { "1e999999", "-1e999999", "1e-999999", "abc" })
+	{
+		SCOPED_TRACE(std::string{ "number '" } + number + "'");
+		EXPECT_EQ(CRSKIT_E_WKT_PARSE, CreateFromWkt(CreateGeographicWkt1(number, "298"), &crs)) << LastErrorMessage();
+		EXPECT_EQ(nullptr, crs);
+		EXPECT_EQ(CRSKIT_E_WKT_PARSE, CreateFromWkt(CreateGeographicWkt1("6378137", number), &crs)) << LastErrorMessage();
+		EXPECT_EQ(CRSKIT_E_WKT_PARSE, CreateFromWkt(CreateGeographicWkt2(number, "298"), &crs)) << LastErrorMessage();
+	}
+}
+
+TEST(CApiWktRobustness, EllipsoidInWktIsValidatedAsInCreateGeographicFromEllipsoid)
+{
+	crskit_crs* crs{};
+	// A sphere (inverse flattening 0) is valid.
+	ASSERT_EQ(CRSKIT_OK, CreateFromWkt(CreateGeographicWkt1("6371000", "0"), &crs)) << LastErrorMessage();
+	crskit_crs_release(crs);
+	ASSERT_EQ(CRSKIT_OK, CreateFromWkt(CreateGeographicWkt2("6371000", "0"), &crs)) << LastErrorMessage();
+	crskit_crs_release(crs);
+
+	struct InvalidEllipsoidParameters { char const* semiMajorAxis; char const* inverseFlattening; };
+	for (auto const& invalid : { InvalidEllipsoidParameters{ "nan", "298" }, InvalidEllipsoidParameters{ "6378137", "nan" }, InvalidEllipsoidParameters{ "inf", "298" }, InvalidEllipsoidParameters{ "6378137", "inf" }, InvalidEllipsoidParameters{ "0", "0" }, InvalidEllipsoidParameters{ "0", "298" },
+		InvalidEllipsoidParameters{ "-6378137", "298" }, InvalidEllipsoidParameters{ "6378137", "-298" }, InvalidEllipsoidParameters{ "6378137", "1" }, InvalidEllipsoidParameters{ "6378137", "0.5" } })
+	{
+		SCOPED_TRACE(std::string{ "a " } + invalid.semiMajorAxis + ", 1/f " + invalid.inverseFlattening);
+		EXPECT_EQ(CRSKIT_E_WKT_PARSE, CreateFromWkt(CreateGeographicWkt1(invalid.semiMajorAxis, invalid.inverseFlattening), &crs)) << LastErrorMessage();
+		EXPECT_EQ(nullptr, crs);
+		EXPECT_EQ(CRSKIT_E_WKT_PARSE, CreateFromWkt(CreateGeographicWkt2(invalid.semiMajorAxis, invalid.inverseFlattening), &crs)) << LastErrorMessage();
+		EXPECT_EQ(nullptr, crs);
+
+		// The function that takes the ellipsoid as arguments rejects the same values (nan and inf as numbers).
+		auto const semiMajorAxis = std::string{ invalid.semiMajorAxis };
+		auto const inverseFlattening = std::string{ invalid.inverseFlattening };
+		EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_crs_create_geographic_from_ellipsoid("e", std::stod(semiMajorAxis), std::stod(inverseFlattening), &crs));
+	}
+}
+
+TEST(CApiWktRobustness, AvailableSelectedEpsgGeographicCrsSerializeAndParseSuccessfully)
+{
+	// WKT of EPSG CRSs with different ellipsoids (including a sphere and an ellipsoid given by its semi-minor axis) parse again.
+	for (auto const code : { 4258, 4326, 4230, 4267, 4269, 4277, 4312, 4314, 4202, 4019, 4047, 4035, 4297, 4274 })
+	{
+		crskit_crs* handle{};
+		if (CRSKIT_OK != crskit_crs_create_from_epsg(code, &handle))
+			continue;
+		Crs const crs{ handle };
+		for (auto version = CRSKIT_WKT1; version <= CRSKIT_WKT2_2019; ++version)
+		{
+			crskit_crs* parsed{};
+			EXPECT_EQ(CRSKIT_OK, CreateFromWkt(GetWkt(crs.get(), version), &parsed)) << code << ", version " << version << ": " << LastErrorMessage();
+			crskit_crs_release(parsed);
+		}
+	}
+}
+
+TEST(CApiWktRobustness, NamesWithQuotesOrInvalidUtf8AreRejected)
+{
+	crskit_crs* crs{};
+	for (auto const* name : { "a\"b", "\"", "a\xC3", "\xFF", "a\xC0\x80" "b", "a\xED\xA0\x80" "b", "a\xF4\x90\x80\x80" "b" })
+	{
+		SCOPED_TRACE(name);
+		crs = reinterpret_cast<crskit_crs*>(&crs);
+		EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_crs_create_geographic_from_ellipsoid(name, 6378137.0, 298.257222101, &crs));
+		EXPECT_EQ(nullptr, crs);
+	}
+
+	auto const geographic = CreateFromEpsg(4258);
+	crskit_projection_parameters parameters{};
+	parameters.struct_size = sizeof(parameters);
+	parameters.method_epsg_code = CRSKIT_METHOD_TRANSVERSE_MERCATOR;
+	parameters.scale_factor = 0.9996;
+	for (auto const* name : { "a\"b", "a\xC3" })
+	{
+		crs = reinterpret_cast<crskit_crs*>(&crs);
+		EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_crs_create_projected(name, geographic.get(), &parameters, &crs));
+		EXPECT_EQ(nullptr, crs);
+	}
+}
+
+TEST(CApiWktRobustness, NamesThatWktCanRepresentRoundTrip)
+{
+	// Non-ASCII UTF-8, commas, brackets and a backslash are text inside the quotes of the WKT.
+	std::string const name = "H\xC3\xA1yford, 1909 [a] \\ \xE2\x82\xAC";
+	auto const geographic = CreateGeographicFromEllipsoid(name.c_str(), 6378388.0, 297.0);
+	ASSERT_NE(nullptr, geographic);
+	EXPECT_EQ(name, CrsName(geographic.get()));
+
+	for (auto version = CRSKIT_WKT1; version <= CRSKIT_WKT2_2019; ++version)
+	{
+		auto const wkt = GetWkt(geographic.get(), version);
+		crskit_crs* parsed{};
+		ASSERT_EQ(CRSKIT_OK, CreateFromWkt(wkt, &parsed)) << version << ": " << LastErrorMessage() << "\n" << wkt;
+		Crs const crs{ parsed };
+		EXPECT_EQ(name, CrsName(crs.get())) << version;
+		EXPECT_EQ(wkt, GetWkt(crs.get(), version)) << version;
+	}
+}
+
+TEST(CApiWktRobustness, Epsg4936AndEpsg5782ReturnTransformationNotFoundInBothDirections)
+{
+	auto const geocentric = CreateFromEpsg(4936);
+	auto const vertical = CreateFromEpsg(5782);
+	ASSERT_NE(nullptr, geocentric);
+	ASSERT_NE(nullptr, vertical);
+	crskit_transformation* transformation{};
+	EXPECT_EQ(CRSKIT_E_TRANSFORMATION_NOT_FOUND, crskit_transformation_create(geocentric.get(), vertical.get(), 0, &transformation)) << LastErrorMessage();
+	EXPECT_EQ(nullptr, transformation);
+	EXPECT_EQ(CRSKIT_E_TRANSFORMATION_NOT_FOUND, crskit_transformation_create(vertical.get(), geocentric.get(), 0, &transformation)) << LastErrorMessage();
+	EXPECT_EQ(nullptr, transformation);
 }

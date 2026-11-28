@@ -628,7 +628,7 @@ namespace CrsKit::Epsg
 	{
 		// A compound CRS, or a geocentric one paired with a horizontal one, is not a HorizontalCoordinateSystem and arrives here as null.
 		if (nullptr == source || nullptr == target)
-			throw runtime_error("The authority factory transforms horizontal, vertical and geocentric coordinate systems among themselves; a compound one is transformed component by component by the CoordinateTransformationFactory.");
+			throw TransformationNotFoundException("The source or target is null or is not a HorizontalCoordinateSystem; this method requires two HorizontalCoordinateSystem instances. A compound CRS is transformed component by component by the CoordinateTransformationFactory.");
 
 		auto const aIsProjected = nullptr != dynamic_pointer_cast<ProjectedCoordinateSystem>(source);
 		auto const aIsGeographic = nullptr != dynamic_pointer_cast<GeographicCoordinateSystem>(source);

@@ -66,6 +66,15 @@ TEST(TypedExceptions, TransformationFromACrsToItself)
 	}
 }
 
+// A geocentric CRS and a vertical CRS have no transformation between them.
+TEST(TypedExceptions, GeocentricToVerticalTransformationNotFound)
+{
+	auto const geocentric = GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(4936);
+	auto const vertical = GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(5782);
+	EXPECT_THROW((void)GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(geocentric, vertical), TransformationNotFoundException);
+	EXPECT_THROW((void)GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(vertical, geocentric), TransformationNotFoundException);
+}
+
 // WKT that nests more square brackets than the limit raises WktParseException instead of exhausting the stack.
 TEST(TypedExceptions, WktNestedBeyondTheLimit)
 {
@@ -76,4 +85,31 @@ TEST(TypedExceptions, WktNestedBeyondTheLimit)
 			wkt += "GEOGCS[";
 		EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(wkt), WktParseException) << depth;
 	}
+}
+
+// TokenWkt::GetInt and TokenWkt::GetDouble translate std::logic_error from std::stoi and std::stod into
+// WktParseException.
+TEST(TypedExceptions, WktNumberOutOfRange)
+{
+	auto const createGeographicWkt1 = [](std::string const& semiMajorAxis, std::string const& inverseFlattening)
+	{
+		return "GEOGCS[\"g\",DATUM[\"d\",SPHEROID[\"s\"," + semiMajorAxis + "," + inverseFlattening + "]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+	};
+	EXPECT_NO_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(createGeographicWkt1("6378137", "298.257222101")));
+	EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(createGeographicWkt1("1e999999", "298")), WktParseException);
+	EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(createGeographicWkt1("6378137", "abc")), WktParseException);
+}
+
+// The ellipsoid of a WKT needs a finite semi-major axis above 0 and a finite inverse flattening that is either 0 or
+// greater than 1.
+TEST(TypedExceptions, WktEllipsoidWithInvalidValues)
+{
+	auto const createGeographicWkt1 = [](std::string const& semiMajorAxis, std::string const& inverseFlattening)
+	{
+		return "GEOGCS[\"g\",DATUM[\"d\",SPHEROID[\"s\"," + semiMajorAxis + "," + inverseFlattening + "]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+	};
+	EXPECT_NO_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(createGeographicWkt1("6371000", "0")));
+	for (auto const [semiMajorAxis, inverseFlattening] : { std::pair{ "nan", "298" }, std::pair{ "6378137", "nan" }, std::pair{ "inf", "298" }, std::pair{ "0", "0" },
+		std::pair{ "-1", "298" }, std::pair{ "6378137", "1" }, std::pair{ "6378137", "0.5" }, std::pair{ "6378137", "-298" } })
+		EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(createGeographicWkt1(semiMajorAxis, inverseFlattening)), WktParseException) << semiMajorAxis << ", " << inverseFlattening;
 }

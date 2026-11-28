@@ -257,7 +257,7 @@ namespace CrsKit::Wkt
 			ParseId(ellipsoidNode, authority, code);
 
 			auto const unit = ParseLengthUnit(ellipsoidNode, LinearUnit{"metre", 1.0});
-			return Ellipsoid::CreateFromSemiMajorAxisInverseFlattening(
+			return Ellipsoid::CreateFromSemiMajorAxisInverseFlatteningWithWktValidation(
 				ellipsoidNode.GetChild(0).GetString(),
 				authority,
 				code,

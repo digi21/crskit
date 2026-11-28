@@ -122,6 +122,63 @@ namespace CrsKitC
 		return CRSKIT_OK;
 	}
 
+	auto IsValidUtf8(std::string_view text) noexcept -> bool
+	{
+		auto const* bytes = reinterpret_cast<unsigned char const*>(text.data());
+		auto const size = text.size();
+		for (std::size_t textByteIndex = 0; textByteIndex < size;)
+		{
+			auto const lead = bytes[textByteIndex];
+			std::size_t length{};
+			std::uint32_t codePoint{};
+			if (lead < 0x80)
+			{
+				++textByteIndex;
+				continue;
+			}
+			if (lead >= 0xC2 && lead <= 0xDF)
+			{
+				length = 2;
+				codePoint = lead & 0x1Fu;
+			}
+			else if (lead >= 0xE0 && lead <= 0xEF)
+			{
+				length = 3;
+				codePoint = lead & 0x0Fu;
+			}
+			else if (lead >= 0xF0 && lead <= 0xF4)
+			{
+				length = 4;
+				codePoint = lead & 0x07u;
+			}
+			else
+				return false;
+
+			if (textByteIndex + length > size)
+				return false;
+			for (std::size_t sequenceByteIndex = 1; sequenceByteIndex < length; ++sequenceByteIndex)
+			{
+				if (0x80 != (bytes[textByteIndex + sequenceByteIndex] & 0xC0))
+					return false;
+				codePoint = (codePoint << 6) | (bytes[textByteIndex + sequenceByteIndex] & 0x3Fu);
+			}
+			if ((3 == length && codePoint < 0x800) || (4 == length && codePoint < 0x10000) || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
+				return false;
+			textByteIndex += length;
+		}
+		return true;
+	}
+
+	auto RequireName(char const* name, char const* parameterName, bool allowDoubleQuote) -> void
+	{
+		RequireNotNull(name, parameterName);
+		std::string_view const text{ name };
+		if (!IsValidUtf8(text))
+			ThrowInvalidArgument(std::string{ parameterName } + " is not valid UTF-8.");
+		if (!allowDoubleQuote && std::string_view::npos != text.find('"'))
+			ThrowInvalidArgument(std::string{ parameterName } + " contains a double quote; this library does not accept double quotes in CRS names.");
+	}
+
 	auto RequireBatch(std::size_t pointCount, std::size_t valuesPerPoint, void const* input, void const* output) -> void
 	{
 		if (0 == pointCount)

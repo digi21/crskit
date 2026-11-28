@@ -40,19 +40,13 @@ namespace CrsKit::Wkt
 			return _value;
 		}
 
-		auto GetInt() const -> int
-		{
-			if (!_children.empty())
-				return 0;
-			return std::stoi(_value);
-		}
+		// Returns 0 for a node with children; otherwise converts _value with std::stoi and translates std::logic_error into
+		// WktParseException.
+		auto GetInt() const -> int;
 
-		auto GetDouble() const -> double
-		{
-			if (!_children.empty())
-				return 0.0;
-			return std::stod(_value);
-		}
+		// Returns 0.0 for a node with children; otherwise converts _value with std::stod and translates std::logic_error into
+		// WktParseException.
+		auto GetDouble() const -> double;
 
 		auto GetEsString() const -> bool;
 

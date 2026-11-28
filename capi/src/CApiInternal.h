@@ -182,6 +182,12 @@ namespace CrsKitC
 		WriteOutputStructureBytes(structure, structure->struct_size, value);
 	}
 
+	// Checks that text is valid UTF-8: no overlong forms, no surrogates, no code point above U+10FFFF.
+	[[nodiscard]] auto IsValidUtf8(std::string_view text) noexcept -> bool;
+
+	// Checks that name is not NULL and is valid UTF-8, and, when allowDoubleQuote is false, has no '"'.
+	auto RequireName(char const* name, char const* parameterName, bool allowDoubleQuote) -> void;
+
 	// Checks the arrays of a batch: valuesPerPoint * pointCount does not overflow and the pointers are not NULL when pointCount > 0.
 	auto RequireBatch(std::size_t pointCount, std::size_t valuesPerPoint, void const* input, void const* output) -> void;
 

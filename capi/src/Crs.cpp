@@ -243,7 +243,7 @@ extern "C"
 		return InvokeUnderLibraryMutexAndConvertExceptionsToStatus([&](LibraryState& state)
 		{
 			RequireAndClearCrsOutput(crs);
-			RequireNotNull(name, "name");
+			RequireName(name, "name", false);
 			RequireInitialized(state);
 			if (!std::isfinite(semi_major_axis) || !(semi_major_axis > 0.0))
 				ThrowInvalidArgument(std::format("semi_major_axis is {}; it must be finite and greater than 0.", semi_major_axis));
@@ -327,7 +327,7 @@ extern "C"
 		return InvokeUnderLibraryMutexAndConvertExceptionsToStatus([&](LibraryState& state)
 		{
 			RequireAndClearCrsOutput(crs);
-			RequireNotNull(name, "name");
+			RequireName(name, "name", false);
 			auto const base = RequireGeographic2D(geographic, "geographic");
 			auto const p = ReadInputStructure(parameters, "parameters");
 			RequireInitialized(state);

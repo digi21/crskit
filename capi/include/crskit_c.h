@@ -161,7 +161,8 @@ typedef struct crskit_projection_parameters {
 CRSKIT_C_API crskit_status crskit_crs_create_from_epsg(int32_t epsg_code, crskit_crs** crs) CRSKIT_C_NOEXCEPT;
 CRSKIT_C_API crskit_status crskit_crs_create_from_wkt(const char* wkt, crskit_crs** crs) CRSKIT_C_NOEXCEPT;
 /* Geographic 2D CRS with an unknown datum, Greenwich prime meridian, degrees, (latitude, longitude). Cannot be used for datum
-   changes. inverse_flattening 0 gives a sphere. */
+   changes. inverse_flattening 0 gives a sphere. name must be valid UTF-8 and must not contain the character '"'; otherwise
+   the function returns CRSKIT_E_INVALID_ARGUMENT. */
 CRSKIT_C_API crskit_status crskit_crs_create_geographic_from_ellipsoid(const char* name, double semi_major_axis, double inverse_flattening, crskit_crs** crs) CRSKIT_C_NOEXCEPT;
 /* Geocentric CRS of the datum of a geographic, projected or geocentric CRS: the first non-deprecated EPSG geocentric CRS of
    that datum (EPSG 4936 for ETRS89), or a CRS without code (ED50, which has none in EPSG). */
@@ -170,7 +171,8 @@ CRSKIT_C_API crskit_status crskit_crs_create_geocentric(const crskit_crs* base_c
    code, returns the non-deprecated EPSG projected CRS of conversion 16000+zone (16100+zone when south) on that base with the
    lowest code among those with axes (easting, northing); otherwise a CRS without code, axes (easting, northing), metres. */
 CRSKIT_C_API crskit_status crskit_crs_create_utm(const crskit_crs* geographic, int32_t zone, int32_t south, crskit_crs** crs) CRSKIT_C_NOEXCEPT;
-/* Projected CRS without code on a geographic 2D CRS, axes (easting, northing), metres. */
+/* Projected CRS without code on a geographic 2D CRS, axes (easting, northing), metres. name has the same restrictions as in
+   crskit_crs_create_geographic_from_ellipsoid. */
 CRSKIT_C_API crskit_status crskit_crs_create_projected(const char* name, const crskit_crs* geographic, const crskit_projection_parameters* parameters, crskit_crs** crs) CRSKIT_C_NOEXCEPT;
 CRSKIT_C_API crskit_status crskit_crs_get_info(const crskit_crs* crs, crskit_crs_info* info) CRSKIT_C_NOEXCEPT;
 CRSKIT_C_API crskit_status crskit_crs_get_name(const crskit_crs* crs, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
@@ -274,7 +276,7 @@ typedef struct crskit_ntv2_grid_info {
     double   south_latitude, north_latitude, west_longitude, east_longitude;  /* union of the subgrids, degrees, east positive */
 } crskit_ntv2_grid_info;
 
-/* bytes: the whole NTv2 file, little-endian; the grid keeps a copy. name: used in error messages only.
+/* bytes: the whole NTv2 file, little-endian; the grid keeps a copy. name: valid UTF-8, used in error messages only.
    limits may be NULL (no limits); negative limits are rejected. */
 CRSKIT_C_API crskit_status crskit_ntv2_grid_load(const uint8_t* bytes, size_t size, const char* name,
     const crskit_ntv2_limits* limits, crskit_ntv2_grid** grid) CRSKIT_C_NOEXCEPT;

@@ -74,7 +74,7 @@ extern "C"
 			*grid = nullptr;
 			if (0 != size)
 				RequireNotNull(bytes, "bytes");
-			RequireNotNull(name, "name");
+			RequireName(name, "name", true);
 
 			Ntv2Limits gridLimits{};
 			if (nullptr != limits)

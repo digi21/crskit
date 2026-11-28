@@ -19,6 +19,36 @@ namespace CrsKit::Wkt
 		return _children.back().get();
 	}
 
+	auto TokenWkt::GetInt() const -> int
+	{
+		if (!_children.empty())
+			return 0;
+
+		try
+		{
+			return std::stoi(_value);
+		}
+		catch (std::logic_error const&)
+		{
+			throw WktParseException(std::format("The WKT value '{}' is not an integer in the range of int.", _value));
+		}
+	}
+
+	auto TokenWkt::GetDouble() const -> double
+	{
+		if (!_children.empty())
+			return 0.0;
+
+		try
+		{
+			return std::stod(_value);
+		}
+		catch (std::logic_error const&)
+		{
+			throw WktParseException(std::format("The WKT value '{}' is not a number in the range of double.", _value));
+		}
+	}
+
 	auto TokenWkt::GetEsString() const -> bool
 	{
 		if (!_children.empty())

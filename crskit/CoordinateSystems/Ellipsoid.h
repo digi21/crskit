@@ -31,6 +31,10 @@ namespace CrsKit::CoordinateSystems
 		static auto FromWkt(Wkt::TokenWkt const& ellipsoidToken) -> Ellipsoid;
 		static auto CreateFromSemiMajorAxisSemiMinorAxis(std::string const& name, std::string const& authority, int code, double semiMajorAxis, double semiMinorAxis, LinearUnit const& linearUnit) -> Ellipsoid;
 		static auto CreateFromSemiMajorAxisInverseFlattening(std::string const& name, std::string const& authority, int code, double semiMajorAxis, double inverseFlattening, LinearUnit const& linearUnit) -> Ellipsoid;
+		// Same as CreateFromSemiMajorAxisInverseFlattening for the values of a WKT; throws WktParseException unless the
+		// semi-major axis is finite and greater than 0 and the inverse flattening is finite and is either 0 (a sphere) or
+		// greater than 1.
+		static auto CreateFromSemiMajorAxisInverseFlatteningWithWktValidation(std::string const& name, std::string const& authority, int code, double semiMajorAxis, double inverseFlattening, LinearUnit const& linearUnit) -> Ellipsoid;
 
 		[[nodiscard]] auto GetName() const -> std::string { return _name; }
 		[[nodiscard]] auto GetAuthority() const -> std::string { return _authority; }
