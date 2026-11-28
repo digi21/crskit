@@ -10,12 +10,12 @@ namespace CrsKit::Wkt
 		text.push_back('\0');
 
 		size_t i = 0, j = 0;
-		RellenaArbol(nullptr, i, j, text.data());
+		RellenaArbol(nullptr, i, j, text.data(), 0);
 		if (!root)
 			throw WktParseException("Not a valid Wkt string");
 	}
 
-	auto WktDeserializer::RellenaArbol(TokenWkt* node, size_t& i, size_t& j, char* text) -> void
+	auto WktDeserializer::RellenaArbol(TokenWkt* node, size_t& i, size_t& j, char* text, size_t depth) -> void
 	{
 		while (true)
 		{
@@ -54,6 +54,9 @@ namespace CrsKit::Wkt
 
 			if ('[' == text[j])
 			{
+				if (depth >= MaximumDepth)
+					throw WktParseException(std::format("The WKT nests more than {} levels of square brackets.", MaximumDepth));
+
 				text[j] = 0;
 
 				// Hemos encontrado un token.
@@ -73,7 +76,7 @@ namespace CrsKit::Wkt
 
 				j++;
 				i = j;
-				RellenaArbol(observer, i, j, text);
+				RellenaArbol(observer, i, j, text, depth + 1);
 				continue;
 			}
 

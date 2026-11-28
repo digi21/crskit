@@ -3,6 +3,7 @@
 // keeps working (backward compatible). Not part of the GIGS suite (no "Test5xxx" prefix).
 
 #include "TestBase.h"
+#include "../crskit/WktDeserializer.h"
 
 using namespace CrsKit;
 
@@ -62,5 +63,17 @@ TEST(TypedExceptions, TransformationFromACrsToItself)
 		std::vector<double> const point(dimension, 12.5);
 		EXPECT_EQ(point, mathTransform->Transform(point)) << epsgCode;
 		EXPECT_EQ(point, mathTransform->GetInverse()->Transform(point)) << epsgCode;
+	}
+}
+
+// WKT that nests more square brackets than the limit raises WktParseException instead of exhausting the stack.
+TEST(TypedExceptions, WktNestedBeyondTheLimit)
+{
+	for (auto const depth : { Wkt::WktDeserializer::MaximumDepth + 1, std::size_t{ 200000 } })
+	{
+		std::string wkt;
+		for (std::size_t i = 0; i < depth; ++i)
+			wkt += "GEOGCS[";
+		EXPECT_THROW((void)GetCoordinateSystemFactory()->CreateFromWkt(wkt), WktParseException) << depth;
 	}
 }
