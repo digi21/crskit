@@ -554,9 +554,9 @@ TEST(GuidanceNote7_2v74, GeographicToGeocentricExample)
 	EXPECT_NEAR(5124304.349, geocentric[2], 0.05);
 }
 
-// 4.1.1: phi = atan2[(Z + epsilon b sin^3 q), (p - e^2 a cos^3 q)]. On the polar axis (p = 0) the denominator is a negative number
-// of magnitude approximately 1e-44 m, so atan of the quotient returns -90 degrees for the North Pole and h = -p/cos(phi) - nu.
-TEST(GuidanceNote7_2v74, DISABLED_GeocentricToGeographicOnThePolarAxis)
+// 4.1.1: phi = atan2[(Z + epsilon b sin^3 q), (p - e^2 a cos^3 q)] and q = atan2[(Z a), (p b)]. On the polar axis (p = 0) phi is
+// 90 degrees at the North Pole and -90 degrees at the South Pole, the longitude is a finite number and h = Z / sin(phi) - nu (1 - e^2).
+TEST(GuidanceNote7_2v74, GeocentricToGeographicOnThePolarAxis)
 {
 	constexpr double a = 6378137.0;
 	auto const b = ComputeSemiMinorAxis(a, 298.257223563);
@@ -567,6 +567,18 @@ TEST(GuidanceNote7_2v74, DISABLED_GeocentricToGeographicOnThePolarAxis)
 	auto const south = toGeographic->Transform({ 0.0, 0.0, -b });
 	EXPECT_NEAR(-90.0, south[1], 1e-9);
 	EXPECT_NEAR(0.0, south[2], 1e-6);
+	EXPECT_TRUE(std::isfinite(north[0]));
+	EXPECT_TRUE(std::isfinite(south[0]));
+
+	// 10 m above the ellipsoid, 0.01 degrees and 1e-7 degrees from a pole, where the height is computed as h = Z / sin(phi) - nu (1 - e^2).
+	auto const toGeocentric = CreateParameterizedTransform("Ellipsoid_To_Geocentric", a, b, {});
+	for (auto const latitude : { 89.99, -89.99, 89.9999999 })
+	{
+		auto const geographic = toGeographic->Transform(toGeocentric->Transform({ 30.0, latitude, 10.0 }));
+		EXPECT_NEAR(30.0, geographic[0], 1e-9);
+		EXPECT_NEAR(latitude, geographic[1], 1e-9);
+		EXPECT_NEAR(10.0, geographic[2], 1e-6);
+	}
 }
 
 // 4.3.3.1 Position Vector transformation (geocentric domain): WGS 72 to WGS 84.

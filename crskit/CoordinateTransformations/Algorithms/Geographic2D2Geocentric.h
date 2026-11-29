@@ -10,6 +10,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms
 {
+	// Geographic/geocentric conversions (9602); the inverse converts geocentric to geographic coordinates.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 4.1.1.
 	class GeographicToGeocentric final
 	: public IMathTransform
 	{

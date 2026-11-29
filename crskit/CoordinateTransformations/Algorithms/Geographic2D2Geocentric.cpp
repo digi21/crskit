@@ -97,13 +97,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		else
 		{
 			auto const p = sqrt(point[0] * point[0] + point[1] * point[1]);
-			auto const q = atan((point[2] * _a) / (p * _b));
+			auto const q = atan2(point[2] * _a, p * _b);
 
-			auto const latitude = atan((point[2] + _epsilon * _b * pow(sin(q), 3.0)) / (p - _e2 * _a * pow(cos(q), 3.0)));
+			auto const latitude = atan2(point[2] + _epsilon * _b * pow(sin(q), 3.0), p - _e2 * _a * pow(cos(q), 3.0));
 			auto const longitude = atan2(point[1], point[0]);
 
 			auto const v = _a / sqrt(1.0 - _e2 * pow(sin(latitude), 2.0));
-			auto const h = (p / cos(latitude)) - v;
+			// When |cos(latitude)| <= 0.1 the height is h = Z / sin(latitude) - (1 - e^2) v, which does not divide by a cosine close to 0 (0 / 0 on the polar axis).
+			auto const cosLatitude = cos(latitude);
+			auto const h = fabs(cosLatitude) > 0.1 ? (p / cosLatitude) - v : point[2] / sin(latitude) - (1.0 - _e2) * v;
 
 			result[0] = RADIANS_TO_DEGREES(longitude);
 			result[1] = RADIANS_TO_DEGREES(latitude);
