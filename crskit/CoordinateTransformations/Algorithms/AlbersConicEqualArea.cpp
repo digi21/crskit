@@ -80,7 +80,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		//The formula above is missing two closing parentheses in the document in G7-2; in PP_1395 it does not appear, and I have put them at the end although I am not sure.
 
 		phi = betaPrime + (pow(_e, 2) / 3 + 31 * pow(_e, 4) / 180 + 517 * pow(_e, 6) / 5040) * sin(2 * betaPrime)
-		+ (23 * pow(_e, 4) / 360 + 252 * pow(_e, 6) / 3780) * sin(4 * betaPrime)
+		+ (23 * pow(_e, 4) / 360 + 251 * pow(_e, 6) / 3780) * sin(4 * betaPrime)
 		+ (761 * pow(_e, 6) / 45360) * sin(6 * betaPrime);
 
 		lambda = _longitude0 + (teta / _n);

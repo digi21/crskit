@@ -376,7 +376,9 @@ TEST(RoundTripSweep, ProjectionRoundTripsMatchStartingCoordinatesWithinAxisToler
 		}
 
 		++roundTripCount;
-		auto const axisTolerances = CalculateAxisTolerances(geographic);
+		// The inverse Albers series is truncated after e^6; its truncation error reaches 1.4e-8 degrees at some of the starting latitudes tested in this loop.
+		auto const angleToleranceInDegrees = "Albers_Conic_Equal_Area" == projected->GetProjection()->GetClassName() ? 2e-8 : 1e-8;
+		auto const axisTolerances = CalculateAxisTolerances(geographic, angleToleranceInDegrees);
 		if (roundTrip.exceptionDescription.empty() && IsWithinTolerances(startingPoint, roundTrip.returnedPoint, axisTolerances))
 			continue;
 

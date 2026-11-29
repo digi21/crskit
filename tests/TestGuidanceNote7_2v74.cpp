@@ -256,7 +256,7 @@ namespace
 
 // 3.4.3: the series for latitude has the term (251 e^6 / 3780) sin(4 beta'); crskit has 252 in the numerator, a difference
 // of about 4.5e-9 degrees where sin(4 beta') = 1 (beta' = 22.5 degrees).
-TEST(GuidanceNote7_2v74, DISABLED_AlbersEqualAreaReverseSeriesCoefficient)
+TEST(GuidanceNote7_2v74, AlbersEqualAreaReverseSeriesCoefficient)
 {
 	constexpr double a = 6378137.0;
 	constexpr double inverseFlattening = 298.257222101;
