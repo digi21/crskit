@@ -78,6 +78,34 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	}
 #pragma endregion
 
+#pragma region Mercator (Spherical)
+	MercatorSphericalConformalSphere::MercatorSphericalConformalSphere(std::shared_ptr<IProjection> const& parameters, bool inverse)
+		: SimpleProjection{parameters, inverse}
+		, _radius{_a * sqrt(1 - _e * _e)}
+	{
+	}
+
+	auto MercatorSphericalConformalSphere::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
+	{
+		x = _falseEasting + _radius * LongitudeFromOrigin(lambda, _longitudeOfOrigin);
+		y = _falseNorthing + _radius * log(tan(M_PI / 4 + phi / 2));
+	}
+
+	auto MercatorSphericalConformalSphere::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
+	{
+		auto const negativeNormalizedNorthing = (_falseNorthing - y) / _radius;
+		phi = M_PI / 2 - 2 * atan(exp(negativeNormalizedNorthing));
+		lambda = _longitudeOfOrigin + (x - _falseEasting) / _radius;
+	}
+
+	auto MercatorSphericalConformalSphere::GetInverse() -> std::shared_ptr<IMathTransform>
+	{
+		if (nullptr == _inverseTransformation)
+			_inverseTransformation = make_shared<MercatorSphericalConformalSphere>(_parameters, !_inverse);
+		return _inverseTransformation;
+	}
+#pragma endregion
+
 #pragma region Equal Earth
 	EqualEarth::EqualEarth(std::shared_ptr<IProjection> const& parameters, bool inverse)
 		: SimpleProjection{parameters, inverse}

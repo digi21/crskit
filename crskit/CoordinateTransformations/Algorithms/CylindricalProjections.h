@@ -23,7 +23,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		double _falseNorthing;
 	};
 
-	// Mercator (1SP) (Spherical), 9841: radius R = RA, the authalic radius (a on a sphere).
+	// Mercator (1SP) (Spherical), 9841, deprecated in the EPSG catalogue: uses the authalic radius (the radius of the sphere for a spherical datum) and the scale factor at natural origin.
 	class MercatorSpherical final : public SimpleProjection
 	{
 		double _radius;
@@ -31,6 +31,19 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	public:
 		MercatorSpherical(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
+		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
+		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
+	};
+
+	// Mercator (Spherical), 1026: uses the radius of the conformal sphere at latitude 0, which is the semi-minor axis of an ellipsoid or the radius of a sphere; the parameter latitude of natural origin is not used.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.1.1.
+	class MercatorSphericalConformalSphere final : public SimpleProjection
+	{
+		double _radius;
+
+	public:
+		MercatorSphericalConformalSphere(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;

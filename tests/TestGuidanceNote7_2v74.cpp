@@ -298,8 +298,17 @@ TEST(GuidanceNote7_2v74, MercatorVariantB)
 	ExpectExample(transform, 53.0, 53.0, 165704.29, 5171848.07, 0.01, 1e-7);
 }
 
-// 3.5.1.1 Mercator (Spherical) on a sphere of radius 6371007 m. crskit registers the method as EPSG 9841; v74 gives code 1026.
+// 3.5.1.1 Mercator (Spherical), method 1026, on a sphere of radius 6371007 m.
 TEST(GuidanceNote7_2v74, MercatorSpherical)
+{
+	auto const transform = CreateParameterizedTransform("Mercator_Spherical", 6371007.0, 6371007.0, {
+		{ "latitude_of_origin", 0.0 }, { "central_meridian", 0.0 },
+		{ "false_easting", 0.0 }, { "false_northing", 0.0 } });
+	ExpectExample(transform, -ConvertDegreesMinutesSecondsToDecimalDegrees(100, 20, 0), ConvertDegreesMinutesSecondsToDecimalDegrees(24, 22, 54.433), -11156569.90, 2796869.94, 0.01, 1e-7);
+}
+
+// Method 9841, Mercator (1SP) (Spherical), deprecated in the EPSG catalogue: the example of section 3.5.1.1 on a sphere of radius 6371007 m with scale factor 1.
+TEST(GuidanceNote7_2v74, MercatorOneStandardParallelSphericalDeprecatedMethod)
 {
 	auto const transform = CreateParameterizedTransform("Mercator_1SP_Spherical", 6371007.0, 6371007.0, {
 		{ "latitude_of_origin", 0.0 }, { "central_meridian", 0.0 }, { "scale_factor", 1.0 },
@@ -307,18 +316,67 @@ TEST(GuidanceNote7_2v74, MercatorSpherical)
 	ExpectExample(transform, -ConvertDegreesMinutesSecondsToDecimalDegrees(100, 20, 0), ConvertDegreesMinutesSecondsToDecimalDegrees(24, 22, 54.433), -11156569.90, 2796869.94, 0.01, 1e-7);
 }
 
-// 3.5.1.1: on an ellipsoid, R is the radius of the conformal sphere at latitude 0, RC = a (1 - e^2)^0.5 = b. crskit uses the
-// authalic radius RA.
-TEST(GuidanceNote7_2v74, DISABLED_MercatorSphericalOnEllipsoidUsesConformalSphereRadius)
+// Method 9841 on an ellipsoid uses the authalic radius and the scale factor at natural origin.
+TEST(GuidanceNote7_2v74, MercatorOneStandardParallelSphericalDeprecatedMethodOnEllipsoidUsesAuthalicRadius)
 {
 	constexpr double a = 6378137.0;
 	auto const b = ComputeSemiMinorAxis(a, 298.257223563);
 	auto const transform = CreateParameterizedTransform("Mercator_1SP_Spherical", a, b, {
-		{ "latitude_of_origin", 0.0 }, { "central_meridian", 0.0 }, { "scale_factor", 1.0 },
+		{ "latitude_of_origin", 0.0 }, { "central_meridian", 0.0 }, { "scale_factor", 0.9996 },
+		{ "false_easting", 0.0 }, { "false_northing", 0.0 } });
+	auto const e2 = 1 - b * b / (a * a);
+	auto const e = std::sqrt(e2);
+	auto const authalicRadius = a * std::sqrt((1 - (1 - e2) / (2 * e) * std::log((1 - e) / (1 + e))) / 2);
+	auto const projected = transform->Transform({ 10.0, 30.0 });
+	EXPECT_NEAR(authalicRadius * 0.9996 * 10.0 * std::numbers::pi / 180.0, projected[0], 1e-6);
+	EXPECT_NEAR(authalicRadius * 0.9996 * std::log(std::tan(std::numbers::pi / 4 + 30.0 * std::numbers::pi / 360.0)), projected[1], 1e-6);
+}
+
+// 3.5.1.1: on an ellipsoid, R is the radius of the conformal sphere at latitude 0, RC = a (1 - e^2)^0.5 = b.
+TEST(GuidanceNote7_2v74, MercatorSphericalOnEllipsoidUsesConformalSphereRadius)
+{
+	constexpr double a = 6378137.0;
+	auto const b = ComputeSemiMinorAxis(a, 298.257223563);
+	auto const transform = CreateParameterizedTransform("Mercator_Spherical", a, b, {
+		{ "latitude_of_origin", 0.0 }, { "central_meridian", 0.0 },
 		{ "false_easting", 0.0 }, { "false_northing", 0.0 } });
 	auto const projected = transform->Transform({ 10.0, 30.0 });
 	EXPECT_NEAR(b * 10.0 * std::numbers::pi / 180.0, projected[0], 1e-6);
 	EXPECT_NEAR(b * std::log(std::tan(std::numbers::pi / 4 + 30.0 * std::numbers::pi / 360.0)), projected[1], 1e-6);
+	ExpectRoundTrip(transform, 10.0, 30.0, 1e-10);
+}
+
+// 3.5.1.1: a projected CRS in WKT2 with the method "Mercator (Spherical)" (EPSG code 1026) on the WGS 84 ellipsoid projects with R = b.
+// No conversion of the EPSG catalogue uses method 1026.
+TEST(GuidanceNote7_2v74, MercatorSphericalFromWkt2ProjectedCrs)
+{
+	constexpr double a = 6378137.0;
+	auto const b = ComputeSemiMinorAxis(a, 298.257223563);
+	char const* const wkt = R"WKT(PROJCRS["Test spherical Mercator",
+    BASEGEOGCRS["WGS 84",
+        DATUM["World Geodetic System 1984",
+            ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],
+        PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],
+    CONVERSION["Test Mercator (Spherical)",
+        METHOD["Mercator (Spherical)",ID["EPSG",1026]],
+        PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],
+        PARAMETER["Longitude of natural origin",5,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],
+        PARAMETER["False easting",1000,LENGTHUNIT["metre",1],ID["EPSG",8806]],
+        PARAMETER["False northing",2000,LENGTHUNIT["metre",1],ID["EPSG",8807]]],
+    CS[Cartesian,2],
+        AXIS["(E)",east],
+        AXIS["(N)",north],
+        LENGTHUNIT["metre",1]])WKT";
+	auto const projected = std::dynamic_pointer_cast<CoordinateSystems::ProjectedCoordinateSystem>(GetCoordinateSystemFactory()->CreateFromWkt(wkt));
+	ASSERT_TRUE(projected);
+	EXPECT_EQ("Mercator_Spherical", projected->GetProjection()->GetClassName());
+
+	// EPSG 4326 has the axis order latitude, longitude.
+	auto const transformation = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+		std::dynamic_pointer_cast<CoordinateSystems::CoordinateSystem>(GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(4326)), projected);
+	auto const result = transformation->GetMathTransform()->Transform({ 30.0, 10.0 });
+	EXPECT_NEAR(1000.0 + b * 5.0 * std::numbers::pi / 180.0, result[0], 1e-6);
+	EXPECT_NEAR(2000.0 + b * std::log(std::tan(std::numbers::pi / 4 + 30.0 * std::numbers::pi / 360.0)), result[1], 1e-6);
 }
 
 // 3.5.3.1 Transverse Mercator: OSGB36 / British National Grid.

@@ -440,6 +440,11 @@ namespace CrsKit::Wkt
 					{"scale_factor", "Scale factor at natural origin", 8805, U::Scale},
 					{"false_easting", "False easting", 8806, U::Length},
 					{"false_northing", "False northing", 8807, U::Length}}},
+				{"Mercator_Spherical", "Mercator (Spherical)", 1026, {
+					{"latitude_of_origin", "Latitude of natural origin", 8801, U::Angular},
+					{"central_meridian", "Longitude of natural origin", 8802, U::Angular},
+					{"false_easting", "False easting", 8806, U::Length},
+					{"false_northing", "False northing", 8807, U::Length}}},
 				{"Equal_Earth", "Equal Earth", 1078, {
 					{"central_meridian", "Longitude of natural origin", 8802, U::Angular},
 					{"false_easting", "False easting", 8806, U::Length},

@@ -334,6 +334,13 @@ namespace CrsKit
 			parameter("false_easting", ParameterType::Length, 8806),
 			parameter("false_northing", ParameterType::Length, 8807) });
 
+		MathTransformGenerics::Register<MP::MercatorSphericalConformalSphere>({
+			mathTransform("Mercator_Spherical"), authorityOperation("EPSG", 1026),
+			parameter("latitude_of_origin", ParameterType::Angular, 8801),
+			parameter("central_meridian", ParameterType::Angular, 8802),
+			parameter("false_easting", ParameterType::Length, 8806),
+			parameter("false_northing", ParameterType::Length, 8807) });
+
 		MathTransformGenerics::Register<MP::EqualEarth>({
 			mathTransform("Equal_Earth"), authorityOperation("EPSG", 1078),
 			parameter("central_meridian", ParameterType::Angular, 8802),
