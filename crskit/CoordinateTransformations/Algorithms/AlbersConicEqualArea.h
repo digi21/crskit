@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Albers Equal Area (9822).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.3.
 	class AlbersConicEqualArea final : public MapProjectionBase
 	{
 

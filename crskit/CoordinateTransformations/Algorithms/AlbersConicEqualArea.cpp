@@ -73,7 +73,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	auto AlbersConicEqualArea::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		auto const p = sqrt(pow(x - _falseEasting, 2) + pow(_p0 - (y - _falseNorthing), 2));
-		auto const teta = atan((x - _falseEasting) / (_p0 - (y - _falseNorthing)));
+		auto const eastingDifference = x - _falseEasting;
+		auto const northingDifference = _p0 - (y - _falseNorthing);
+		auto const teta = _n > 0 ? atan2(eastingDifference, northingDifference) : atan2(-eastingDifference, -northingDifference);
 
 		auto const alphaPrime = (_c - (pow(p, 2) * pow(_n, 2) / pow(_semiMajorAxis, 2))) / _n;
 		auto const betaPrime = asin(clampToUnit(alphaPrime / (1 - ((1 - pow(_e, 2)) / (2 * _e)) * log((1 - _e) / (1 + _e)))));
