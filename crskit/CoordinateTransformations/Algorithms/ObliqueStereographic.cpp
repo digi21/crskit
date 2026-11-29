@@ -86,8 +86,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	auto ObliqueStereographic::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
-		auto const i = atan((x - _falseEasting) / (_h + (y - _falseNorthing)));
-		auto const j = atan((x - _falseEasting) / (_g - (y - _falseNorthing))) - i;
+		auto const i = atan2(x - _falseEasting, _h + (y - _falseNorthing));
+		auto const j = atan2(x - _falseEasting, _g - (y - _falseNorthing)) - i;
 
 		auto const X = _x0 + 2 * atan(((y - _falseNorthing) - (x - _falseEasting) * tan(j / 2)) / (2 * _r * _scaleFactorAtNaturalOrigin));
 		auto const L = j + 2 * i + _l0;

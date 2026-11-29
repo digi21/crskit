@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Oblique and Equatorial Stereographic (9809).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.6.1.1.
 	class ObliqueStereographic final
 	: public MapProjectionBase
 	{

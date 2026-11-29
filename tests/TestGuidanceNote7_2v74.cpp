@@ -498,7 +498,7 @@ TEST(GuidanceNote7_2v74, ObliqueStereographic)
 
 // 3.6.1.1: the reverse formulas use i = atan2{(E - FE), [h + (N - FN)]} and j = atan2{(E - FE), [g - (N - FN)]} - i. A point
 // beyond the pole of the projection (N - FN > g, 4 380 km here) needs the quadrant of atan2.
-TEST(GuidanceNote7_2v74, DISABLED_ObliqueStereographicRoundTripBeyondTheProjectionPole)
+TEST(GuidanceNote7_2v74, ObliqueStereographicRoundTripBeyondTheProjectionPole)
 {
 	auto const transform = CreateParameterizedTransform("Oblique_Stereographic", 6377397.155, ComputeSemiMinorAxis(6377397.155, 299.1528128), {
 		{ "latitude_of_origin", ConvertDegreesMinutesSecondsToDecimalDegrees(52, 9, 22.178) }, { "central_meridian", ConvertDegreesMinutesSecondsToDecimalDegrees(5, 23, 15.5) }, { "scale_factor", 0.9999079 },
@@ -513,6 +513,18 @@ TEST(GuidanceNote7_2v74, ObliqueStereographicSouthernHemisphereRoundTrip)
 		{ "latitude_of_origin", -52.0 }, { "central_meridian", 5.4 }, { "scale_factor", 0.9999079 },
 		{ "false_easting", 155000.0 }, { "false_northing", 463000.0 } });
 	for (auto const& [longitude, latitude] : { std::pair{ 6.0, -53.0 }, std::pair{ 30.0, -20.0 }, std::pair{ -40.0, -70.0 } })
+		ExpectRoundTrip(transform, longitude, latitude, 1e-9);
+}
+
+// 3.6.1.1: the reverse formulas, with atan2 for i and j, return the geodetic position without reversing the signs of E, N,
+// chiO or chi for a projection centred in the southern hemisphere, also for points beyond the pole of the projection and near
+// the antipode of the projection origin.
+TEST(GuidanceNote7_2v74, ObliqueStereographicSouthernHemisphereRoundTripBeyondTheProjectionPole)
+{
+	auto const transform = CreateParameterizedTransform("Oblique_Stereographic", 6377397.155, ComputeSemiMinorAxis(6377397.155, 299.1528128), {
+		{ "latitude_of_origin", -52.0 }, { "central_meridian", 5.4 }, { "scale_factor", 0.9999079 },
+		{ "false_easting", 155000.0 }, { "false_northing", 463000.0 } });
+	for (auto const& [longitude, latitude] : { std::pair{ 5.4 + 170.0, -85.0 }, std::pair{ 5.4 + 170.0, 85.0 }, std::pair{ -100.0, 60.0 }, std::pair{ 5.4 + 170.0, -10.0 } })
 		ExpectRoundTrip(transform, longitude, latitude, 1e-9);
 }
 
