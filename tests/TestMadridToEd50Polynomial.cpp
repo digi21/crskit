@@ -6,7 +6,9 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TestBase.h"
@@ -425,4 +427,178 @@ TEST(MadridToEd50Polynomial, CompoundWithOperation1027UsesTheCoefficientsOfThatO
 	auto const point = mathTransform->Transform({ position.latitude, position.longitude, 2500.0 });
 	EXPECT_NEAR(expected.latitude, point[0], 1e-9);
 	EXPECT_NEAR(expected.longitude, point[1], 1e-9);
+}
+
+namespace
+{
+	// Vertical transformation supplied through resolveTransform: h -> factor * h.
+	auto CreateHeightScaleTransform(double factor) -> std::shared_ptr<IMathTransform>
+	{
+		return GetMathTransformFactory()->CreateFromWkt(std::format(R"WKT(PARAM_MT["Affine",PARAMETER["num_row",2],PARAMETER["num_col",2],PARAMETER["elt_0_0",{:.17g}],PARAMETER["elt_0_1",0],PARAMETER["elt_1_0",0],PARAMETER["elt_1_1",1]])WKT", factor));
+	}
+
+	// Vertical transformation supplied through resolveTransform: (x, y, h) -> (x, y, h + 10).
+	auto CreateThreeDimensionalTransformAddingTenMetresToHeight() -> std::shared_ptr<IMathTransform>
+	{
+		return GetMathTransformFactory()->CreateFromWkt(R"WKT(PARAM_MT["Affine",PARAMETER["num_row",4],PARAMETER["num_col",4],)WKT"
+			R"WKT(PARAMETER["elt_0_0",1],PARAMETER["elt_0_1",0],PARAMETER["elt_0_2",0],PARAMETER["elt_0_3",0],)WKT"
+			R"WKT(PARAMETER["elt_1_0",0],PARAMETER["elt_1_1",1],PARAMETER["elt_1_2",0],PARAMETER["elt_1_3",0],)WKT"
+			R"WKT(PARAMETER["elt_2_0",0],PARAMETER["elt_2_1",0],PARAMETER["elt_2_2",1],PARAMETER["elt_2_3",10],)WKT"
+			R"WKT(PARAMETER["elt_3_0",0],PARAMETER["elt_3_1",0],PARAMETER["elt_3_2",0],PARAMETER["elt_3_3",1]])WKT");
+	}
+
+	// selectOperation returns operation 1026 when the catalogue offers it and, otherwise, the first operation that needs no
+	// grid file; resolveTransform, when verticalTransformation is not null, returns it for every pair of vertical or local CRS.
+	auto CreateOptions(std::shared_ptr<IMathTransform> const& verticalTransformation) -> CoordinateTransformationOptions
+	{
+		CoordinateTransformationOptions options;
+		options.selectOperation = [](std::string const&, std::string const&, std::vector<CoordinateOperation> const& operations)
+		{
+			for (auto const& operation : operations)
+				if (1026 == operation.Code)
+					return operation.Code;
+			for (auto const& operation : operations)
+				if (operation.GridFiles.empty())
+					return operation.Code;
+			return operations.front().Code;
+		};
+		if (nullptr != verticalTransformation)
+			options.resolveTransform = [verticalTransformation](auto const&, auto const&) { return verticalTransformation; };
+		return options;
+	}
+
+	auto CreateCompoundFromCatalogue(int horizontalCode, int verticalCode) -> std::shared_ptr<CoordinateSystem>
+	{
+		return CreateCompound(horizontalCode, GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(verticalCode)->GetWkt(WktVersion::Wkt1));
+	}
+
+	constexpr auto kLocalVerticalWkt = R"WKT(LOCAL_CS["LocalV",LOCAL_DATUM["LocalV",32767],UNIT["m",1.0],AXIS["Z",UP]])WKT";
+	constexpr auto kFeetVerticalWkt = R"WKT(VERT_CS["Test height (ft)",VERT_DATUM["Test datum",2005],UNIT["foot",0.3048],AXIS["Up",UP]])WKT";
+	constexpr auto kMetresVerticalWkt = R"WKT(VERT_CS["Test height (m)",VERT_DATUM["Test datum",2005],UNIT["metre",1],AXIS["Up",UP]])WKT";
+	constexpr auto kOtherDatumVerticalWkt = R"WKT(VERT_CS["Other height",VERT_DATUM["Other datum",2005],UNIT["metre",1],AXIS["Up",UP]])WKT";
+
+	struct UnchangedCase
+	{
+		char const* name;
+		std::function<std::shared_ptr<ICoordinateTransformation>()> create;
+		std::array<double, 3> input;
+	};
+
+	// Compound pairs without a forward Madrid to ED50 polynomial, and pairs with it and the same vertical datum on both sides.
+	auto CreateUnchangedCases() -> std::vector<UnchangedCase>
+	{
+		auto const factory = GetCoordinateTransformationFactory();
+		auto const noResolver = std::shared_ptr<IMathTransform>{};
+		return {
+			{ "ETRS89 + 5782 to ETRS89 + 5782", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompoundFromCatalogue(4258, 5782), CreateOptions(noResolver)); }, { 40.2, -3.7, 600.0 } },
+			{ "ETRS89 + 5782 to UTM 30N + 5782", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompoundFromCatalogue(25830, 5782), CreateOptions(noResolver)); }, { 40.2, -3.7, 600.0 } },
+			{ "UTM 30N + 5782 to ETRS89 + 5782", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(25830, 5782), CreateCompoundFromCatalogue(4258, 5782), CreateOptions(noResolver)); }, { 440000.0, 4450000.0, 600.0 } },
+			{ "ETRS89 + 5782 to ETRS89 + 5703 (scale 1.5)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompoundFromCatalogue(4258, 5703), CreateOptions(CreateHeightScaleTransform(1.5))); }, { 40.2, -3.7, 600.0 } },
+			{ "ETRS89 + 5782 to UTM 30N + 5703 (scale 1.5)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompoundFromCatalogue(25830, 5703), CreateOptions(CreateHeightScaleTransform(1.5))); }, { 40.2, -3.7, 600.0 } },
+			{ "UTM 30N + 5703 to ETRS89 + 5782 (scale 1.5)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(25830, 5703), CreateCompoundFromCatalogue(4258, 5782), CreateOptions(CreateHeightScaleTransform(1.5))); }, { 440000.0, 4450000.0, 600.0 } },
+			{ "ED50 + 5782 to ED50 UTM 30N + 5703 (scale 1.5)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4230, 5782), CreateCompoundFromCatalogue(23030, 5703), CreateOptions(CreateHeightScaleTransform(1.5))); }, { 40.2, -3.7, 600.0 } },
+			{ "ETRS89 + 5782 to ETRS89 + local (add 10 m)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompound(4258, kLocalVerticalWkt), CreateOptions(CreateThreeDimensionalTransformAddingTenMetresToHeight())); }, { 40.2, -3.7, 600.0 } },
+			{ "ETRS89 + 5782 to ETRS89 + other datum (add 10 m, 3D)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(4258, 5782), CreateCompound(4258, kOtherDatumVerticalWkt), CreateOptions(CreateThreeDimensionalTransformAddingTenMetresToHeight())); }, { 40.2, -3.7, 600.0 } },
+			{ "Madrid 1870 + 5782 to ED50 + 5782 (1026)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(kMadrid1870MadridCode, 5782), CreateCompoundFromCatalogue(kEd50Code, 5782), CreateOptions(noResolver)); }, { 40.4, 0.0, 600.0 } },
+			{ "ED50 + 5782 to Madrid 1870 + 5782 (1026)", [=] { return factory->CreateFromCoordinateSystems(CreateCompoundFromCatalogue(kEd50Code, 5782), CreateCompoundFromCatalogue(kMadrid1870MadridCode, 5782), CreateOptions(noResolver)); }, { 40.4, -3.6, 600.0 } },
+			{ "Madrid 1870 + feet to ED50 + metres, same datum (1026)", [=] { return factory->CreateFromCoordinateSystems(CreateCompound(kMadrid1870MadridCode, kFeetVerticalWkt), CreateCompound(kEd50Code, kMetresVerticalWkt), CreateOptions(noResolver)); }, { 40.4, 0.0, 2000.0 } },
+			{ "ED50 + metres to Madrid 1870 + feet, same datum (1026)", [=] { return factory->CreateFromCoordinateSystems(CreateCompound(kEd50Code, kMetresVerticalWkt), CreateCompound(kMadrid1870MadridCode, kFeetVerticalWkt), CreateOptions(noResolver)); }, { 40.4, -3.6, 600.0 } },
+		};
+	}
+}
+
+namespace
+{
+	// Expected transformed coordinates for the input of each case returned by CreateUnchangedCases, in case order.
+	constexpr std::array<std::array<double, 3>, 13> kUnchangedExpected{ {
+		{ 40.200000000000003, -3.7000000000000002, 600 },
+		{ 440422.64930581924, 4450190.5592468735, 600 },
+		{ 40.198253154590553, -3.7049477547478249, 600 },
+		{ 40.200000000000003, -3.7000000000000002, 900 },
+		{ 440422.64930581924, 4450190.5592468735, 900 },
+		{ 40.198253154590553, -3.7049477547478249, 900 },
+		{ 440419.95264301013, 4450267.101582665, 900 },
+		{ 40.200000000000003, -3.7000000000000002, 610 },
+		{ 40.200000000000003, -3.7000000000000002, 610 },
+		{ 40.401260047722218, -3.6863043688055521, 600 },
+		{ 40.398740798585067, 0.086304483064306936, 600 },
+		{ 40.401260155988886, -3.6863043978722185, 609.60000000000002 },
+		{ 40.398740798585067, 0.086304483064306936, 1968.5039370078739 },
+	} };
+}
+
+// The transformed coordinates for each case returned by CreateUnchangedCases match kUnchangedExpected within 4 units in the last
+// place. Three computed coordinate values differ by 1 unit in the last place between Windows and Linux.
+TEST(MadridToEd50Polynomial, CompoundPairsWithoutMadridToEd50PolynomialOrWithSameVerticalDatumKeepTheirResults)
+{
+	auto const cases = CreateUnchangedCases();
+	ASSERT_EQ(kUnchangedExpected.size(), cases.size());
+	for (auto caseIndex = std::size_t{}; caseIndex < cases.size(); ++caseIndex)
+	{
+		auto const& testCase = cases[caseIndex];
+		auto const point = testCase.create()->GetMathTransform()->Transform({ testCase.input[0], testCase.input[1], testCase.input[2] });
+		ASSERT_EQ(3u, point.size()) << testCase.name;
+		EXPECT_DOUBLE_EQ(kUnchangedExpected[caseIndex][0], point[0]) << testCase.name;
+		EXPECT_DOUBLE_EQ(kUnchangedExpected[caseIndex][1], point[1]) << testCase.name;
+		EXPECT_DOUBLE_EQ(kUnchangedExpected[caseIndex][2], point[2]) << testCase.name;
+	}
+}
+
+// Madrid 1870 + EPSG:5782 to ED50 + EPSG:5703 with a vertical step that multiplies the height by 1.5: the polynomial receives
+// the height in EPSG:5782, the height of the Madrid 1870 position, and the transformation returns the height in EPSG:5703.
+TEST(MadridToEd50Polynomial, ForwardCompoundWithDifferentVerticalCrsUsesTheHeightOfTheMadridPosition)
+{
+	for (auto const& [operationCode, coefficients] : { std::pair{ 1026, kOperation1026 }, std::pair{ 1027, kOperation1027 } })
+	{
+		auto options = CreateOptions(CreateHeightScaleTransform(1.5));
+		options.selectOperation = [operationCode](std::string const&, std::string const&, std::vector<CoordinateOperation> const&) { return operationCode; };
+		auto const mathTransform = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+			CreateCompoundFromCatalogue(kMadrid1870MadridCode, 5782), CreateCompoundFromCatalogue(kEd50Code, 5703), options)->GetMathTransform();
+		for (auto const& position : kPositions)
+			for (auto const height : kHeights)
+			{
+				auto const expected = ApplyGuidanceNotePolynomial(coefficients, position, height);
+				auto const point = mathTransform->Transform({ position.latitude, position.longitude, height });
+				ASSERT_EQ(3u, point.size());
+				EXPECT_NEAR(expected.latitude, point[0], 1e-12) << operationCode << ' ' << position.latitude << ' ' << position.longitude << ' ' << height;
+				EXPECT_NEAR(expected.longitude, point[1], 1e-12) << operationCode << ' ' << position.latitude << ' ' << position.longitude << ' ' << height;
+				EXPECT_NEAR(1.5 * height, point[2], 1e-9);
+			}
+	}
+}
+
+// A three-dimensional vertical step, (x, y, h) -> (x, y, h + 10) supplied through resolveTransform from EPSG:5782 to a vertical CRS
+// of another datum: the polynomial receives the height in EPSG:5782 before the vertical step adds 10 metres to that height.
+TEST(MadridToEd50Polynomial, ForwardCompoundWithThreeDimensionalVerticalStepUsesTheHeightOfTheMadridPosition)
+{
+	auto const mathTransform = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+		CreateCompoundFromCatalogue(kMadrid1870MadridCode, 5782), CreateCompound(kEd50Code, kOtherDatumVerticalWkt), CreateOptions(CreateThreeDimensionalTransformAddingTenMetresToHeight()))->GetMathTransform();
+	for (auto const& position : { kPositions[1], kPositions[4], kPositions[8] })
+		for (auto const height : kHeights)
+		{
+			auto const expected = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+			auto const point = mathTransform->Transform({ position.latitude, position.longitude, height });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_NEAR(expected.latitude, point[0], 1e-12) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(expected.longitude, point[1], 1e-12) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(height + 10.0, point[2], 1e-9);
+		}
+}
+
+// ED50 + EPSG:5703 to Madrid 1870 + EPSG:5782 with a vertical step that multiplies the height by 2/3: the inverse polynomial
+// receives the height in EPSG:5782, the height of the Madrid 1870 position.
+TEST(MadridToEd50Polynomial, ReverseCompoundWithDifferentVerticalCrsUsesTheHeightOfTheMadridPosition)
+{
+	auto const mathTransform = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+		CreateCompoundFromCatalogue(kEd50Code, 5703), CreateCompoundFromCatalogue(kMadrid1870MadridCode, 5782), CreateOptions(CreateHeightScaleTransform(2.0 / 3.0)))->GetMathTransform();
+	for (auto const& position : kPositions)
+		for (auto const height : kHeights)
+		{
+			auto const ed50 = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+			auto const point = mathTransform->Transform({ ed50.latitude, ed50.longitude, 1.5 * height });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_NEAR(position.latitude, point[0], 1e-12) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(position.longitude, point[1], 1e-12) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(height, point[2], 1e-9);
+		}
 }

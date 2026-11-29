@@ -117,6 +117,38 @@ namespace
 		return std::make_shared<CrsKit::CoordinateTransformations::ConcatenatedTransform>(steps);
 	}
 
+	// The steps of a transform: the transform itself or, for a concatenated transform, its steps, flattened recursively.
+	auto FlattenSteps(std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& transform) -> std::vector<std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform>>
+	{
+		using namespace CrsKit::CoordinateTransformations;
+		std::vector<std::shared_ptr<IMathTransform>> steps;
+		auto const flatten = [&steps](auto const& self, std::shared_ptr<IMathTransform> const& current) -> void
+		{
+			if (auto const concatenated = std::dynamic_pointer_cast<ConcatenatedTransform>(current))
+				for (auto const& step : concatenated->GetTransformations())
+					self(self, step);
+			else
+				steps.push_back(current);
+		};
+		flatten(flatten, transform);
+		return steps;
+	}
+
+	auto IsTwoDimensionalMadridToEd50Polynomial(std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& step) -> bool
+	{
+		auto const polynomial = std::dynamic_pointer_cast<CrsKit::CoordinateTransformations::Algorithms::MadridToEd50Polynomial>(step);
+		return nullptr != polynomial && !polynomial->GetIsThreeDimensional();
+	}
+
+	// True when a step of 'horizontal' is a two-dimensional Madrid to ED50 polynomial in the Madrid to ED50 direction.
+	auto HasForwardTwoDimensionalMadridToEd50Polynomial(std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& horizontal) -> bool
+	{
+		return std::ranges::any_of(FlattenSteps(horizontal), [](auto const& step)
+		{
+			return IsTwoDimensionalMadridToEd50Polynomial(step) && !std::dynamic_pointer_cast<CrsKit::CoordinateTransformations::Algorithms::MadridToEd50Polynomial>(step)->GetIsInverse();
+		});
+	}
+
 	// Appends the steps of the second argument that take the first two coordinates of a point from (longitude, latitude)
 	// to (longitude, latitude); the third coordinate is the height of 'vertical'. Normally the steps leave the third
 	// coordinate unchanged. When a step is a two-dimensional Madrid to ED50 polynomial (EPSG method 9617) and 'vertical' is a
@@ -138,24 +170,11 @@ namespace
 			chain.push_back(Affine::TransformZxyToXyz());
 		};
 
-		StepList steps;
-		auto const flatten = [&steps](auto const& self, std::shared_ptr<IMathTransform> const& transform) -> void
-		{
-			if (auto const concatenated = std::dynamic_pointer_cast<ConcatenatedTransform>(transform))
-				for (auto const& step : concatenated->GetTransformations())
-					self(self, step);
-			else
-				steps.push_back(transform);
-		};
-		flatten(flatten, horizontal);
+		auto const steps = FlattenSteps(horizontal);
 
 		auto const verticalCrs = std::dynamic_pointer_cast<CrsKit::CoordinateSystems::VerticalCoordinateSystem>(vertical);
-		auto const isTwoDimensionalPolynomial = [](std::shared_ptr<IMathTransform> const& step)
-		{
-			auto const polynomial = std::dynamic_pointer_cast<MadridToEd50Polynomial>(step);
-			return nullptr != polynomial && !polynomial->GetIsThreeDimensional();
-		};
-		if (nullptr == verticalCrs || std::ranges::none_of(steps, isTwoDimensionalPolynomial))
+		auto const isTwoDimensionalMadridToEd50Polynomial = [](std::shared_ptr<IMathTransform> const& step) { return IsTwoDimensionalMadridToEd50Polynomial(step); };
+		if (nullptr == verticalCrs || std::ranges::none_of(steps, isTwoDimensionalMadridToEd50Polynomial))
 		{
 			appendUnchangedHeightSteps({ horizontal });
 			return;
@@ -176,7 +195,7 @@ namespace
 		StepList pendingSteps;
 		for (auto const& step : steps)
 		{
-			if (!isTwoDimensionalPolynomial(step))
+			if (!isTwoDimensionalMadridToEd50Polynomial(step))
 			{
 				pendingSteps.push_back(step);
 				continue;
@@ -1518,7 +1537,8 @@ namespace CrsKit::CoordinateTransformations
 			AppendVerticalStep(transformations, userSpecifiedVerticalTransformation);
 		}
 
-		// Transformation horizontal: the height received here is already in the vertical CRS of the target.
+		// The horizontal transformation receives the gravity-related height in the target vertical coordinate reference system (CRS);
+		// the source height is ellipsoidal.
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(geographic3D, horizontalTarget, options);
 		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalTarget);
 
@@ -1617,9 +1637,26 @@ namespace CrsKit::CoordinateTransformations
 			}
 		}
 
-		// Transformation horizontal: the height received here is already in the vertical CRS of the target.
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(horizontalSource, horizontalTarget, options);
-		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalTarget);
+		auto const horizontalMathTransform = horizontalTransformation->GetMathTransform();
+
+		// When a two-dimensional Madrid to ED50 polynomial runs in the Madrid 1870 to ED50 direction and the vertical step changes the
+		// vertical datum, the horizontal steps precede the vertical step. The polynomial receives the source height, and the vertical
+		// step receives ED50 longitude and latitude.
+		auto const sourceVertical = dynamic_pointer_cast<VerticalCoordinateSystem>(verticalSource);
+		auto const targetVertical = dynamic_pointer_cast<VerticalCoordinateSystem>(verticalTarget);
+		auto const changesVerticalDatum = nullptr != sourceVertical && !transformations.empty()
+			&& (nullptr == targetVertical || dynamic_pointer_cast<BaseInfo>(sourceVertical->GetVerticalDatum())->GetName() != dynamic_pointer_cast<BaseInfo>(targetVertical->GetVerticalDatum())->GetName());
+		if (changesVerticalDatum && HasForwardTwoDimensionalMadridToEd50Polynomial(horizontalMathTransform))
+		{
+			vector<shared_ptr<IMathTransform>> horizontalSteps;
+			AppendHorizontalSteps(horizontalSteps, horizontalMathTransform, verticalSource);
+			transformations.insert(transformations.begin(), horizontalSteps.begin(), horizontalSteps.end());
+			return transformations;
+		}
+
+		// The horizontal transformation receives the height in the target vertical coordinate reference system (CRS).
+		AppendHorizontalSteps(transformations, horizontalMathTransform, verticalTarget);
 
 		return transformations;
 	}
