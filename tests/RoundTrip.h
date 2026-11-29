@@ -51,18 +51,17 @@ namespace TestCrsKit
 		double fullTurnOfLongitude{};
 	};
 
-	// 1 mm for projected, geocentric and vertical coordinates and for ellipsoidal heights, and angleToleranceInDegrees for
+	// lengthToleranceInMetres (1 mm by default) for projected, geocentric and vertical coordinates and for ellipsoidal heights, and angleToleranceInDegrees for
 	// latitudes and longitudes (1e-8 degrees is about 1.1 mm of latitude), each converted to the unit of the axis. The
 	// ellipsoidal height of a geographic 3D CRS is taken in metres.
-	inline auto CalculateAxisTolerances(std::shared_ptr<CrsKit::CoordinateSystems::ICoordinateSystem> const& coordinateSystem, double angleToleranceInDegrees = 1e-8) -> std::vector<AxisTolerance>
+	inline auto CalculateAxisTolerances(std::shared_ptr<CrsKit::CoordinateSystems::ICoordinateSystem> const& coordinateSystem, double angleToleranceInDegrees = 1e-8, double lengthToleranceInMetres = 1e-3) -> std::vector<AxisTolerance>
 	{
 		using namespace CrsKit::CoordinateSystems;
-		constexpr auto lengthTolerance = 1e-3;
 
 		if (auto const compound = std::dynamic_pointer_cast<CompoundCoordinateSystem>(coordinateSystem))
 		{
-			auto tolerances = CalculateAxisTolerances(compound->GetHeadCS(), angleToleranceInDegrees);
-			for (auto const& tolerance : CalculateAxisTolerances(compound->GetTailCS(), angleToleranceInDegrees))
+			auto tolerances = CalculateAxisTolerances(compound->GetHeadCS(), angleToleranceInDegrees, lengthToleranceInMetres);
+			for (auto const& tolerance : CalculateAxisTolerances(compound->GetTailCS(), angleToleranceInDegrees, lengthToleranceInMetres))
 				tolerances.push_back(tolerance);
 			return tolerances;
 		}
@@ -77,7 +76,7 @@ namespace TestCrsKit
 				tolerances.push_back({ angleToleranceInDegrees / degreesPerUnit, isLongitude ? 360.0 / degreesPerUnit : 0.0 });
 			}
 			if (3 == geographic->GetDimension())
-				tolerances.push_back({ lengthTolerance });
+				tolerances.push_back({ lengthToleranceInMetres });
 			return tolerances;
 		}
 
@@ -88,7 +87,7 @@ namespace TestCrsKit
 			metresPerUnit = geocentric->GetLinearUnit().GetMetersPerUnit();
 		else if (auto const vertical = std::dynamic_pointer_cast<VerticalCoordinateSystem>(coordinateSystem))
 			metresPerUnit = vertical->GetVerticalUnit().GetMetersPerUnit();
-		return std::vector<AxisTolerance>(coordinateSystem->GetDimension(), AxisTolerance{ lengthTolerance / metresPerUnit });
+		return std::vector<AxisTolerance>(coordinateSystem->GetDimension(), AxisTolerance{ lengthToleranceInMetres / metresPerUnit });
 	}
 
 	// Returns returnedCoordinate - startingCoordinate; for a longitude axis, subtracts whole turns so that the absolute

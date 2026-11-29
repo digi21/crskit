@@ -81,6 +81,24 @@ namespace
 		{ 9603, 1e-6 }, { 9606, 1e-6 }, { 9607, 1e-6 }, { 9636, 1e-6 },
 	};
 
+	struct Tolerances
+	{
+		double angleInDegrees;
+		double lengthInMetres;
+	};
+
+	// Operations of the Position Vector, Coordinate Frame and Molodensky-Badekas methods with large translations, rotations or scale
+	// difference. The reverse of these methods has the signs of the parameters changed (IOGP 373-7-2, July 2026 revision, sections 4.3.2
+	// and 4.3.3.2), so the error of the forward transformation followed by its reverse grows with the parameter values: 1 m for operation 8835
+	// (translation of 2.8 km, rotations of 70 arc-seconds, scale difference of 186 ppm). Each entry holds the angular tolerance in degrees and the length
+	// tolerance in metres of one operation; each value other than the defaults of CalculateAxisTolerances (1e-8 degrees, 1e-3 m) is 1.5 times the error
+	// measured for that operation.
+	std::map<int, Tolerances> const kTolerancesByOperation{
+		{ 1926, { 7e-6, 1e-3 } }, { 1964, { 7e-6, 1e-3 } }, { 8435, { 2e-6, 1e-3 } }, { 8438, { 2e-6, 1e-3 } },
+		{ 8835, { 1.3e-5, 1e-3 } }, { 8842, { 1.3e-5, 1e-3 } }, { 9142, { 3.5e-6, 1e-3 } }, { 9143, { 3.5e-6, 1e-3 } },
+		{ 10961, { 2.5e-6, 1e-3 } }, { 10996, { 1e-8, 6e-3 } },
+	};
+
 	struct LatitudeLongitude
 	{
 		double latitude{};
@@ -313,7 +331,10 @@ TEST(RoundTripSweep, CatalogueTransformationRoundTripsMatchStartingCoordinatesWi
 
 		++roundTripCountsByMethod[methodCode];
 		auto const methodTolerance = kAngleTolerancesInDegreesByMethod.find(methodCode);
-		auto const axisTolerances = CalculateAxisTolerances(source, kAngleTolerancesInDegreesByMethod.end() == methodTolerance ? 1e-8 : methodTolerance->second);
+		auto const operationTolerances = kTolerancesByOperation.find(operationCode);
+		auto const axisTolerances = kTolerancesByOperation.end() != operationTolerances
+			? CalculateAxisTolerances(source, operationTolerances->second.angleInDegrees, operationTolerances->second.lengthInMetres)
+			: CalculateAxisTolerances(source, kAngleTolerancesInDegreesByMethod.end() == methodTolerance ? 1e-8 : methodTolerance->second);
 		if (roundTrip.exceptionDescription.empty() && IsWithinTolerances(startingPoint, roundTrip.returnedPoint, axisTolerances))
 			continue;
 

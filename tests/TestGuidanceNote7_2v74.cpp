@@ -669,7 +669,7 @@ TEST(GuidanceNote7_2v74, CoordinateFrameRotationExample)
 // rotations and scale difference changed, which is not the exact inverse of the forward formula. With the parameters of
 // the Saba example of section 4.3.3.3, the exact inverse and the forward formula with the signs of the parameters reversed
 // differ by 0.436 m in X, 0.097 m in Y and 0.673 m in Z.
-TEST(GuidanceNote7_2v74, DISABLED_CoordinateFrameRotationReverseChangesTheSignsOfTheParameters)
+TEST(GuidanceNote7_2v74, CoordinateFrameRotationReverseChangesTheSignsOfTheParameters)
 {
 	auto const createParametersWithSign = [](double sign)
 	{
