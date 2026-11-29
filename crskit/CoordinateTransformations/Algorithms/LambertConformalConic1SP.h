@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Lambert Conic Conformal (1SP), with one standard parallel, variant A (method 9801).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.2.
 	class LambertConformalConic1SP final
 	: public MapProjectionBase
 	{

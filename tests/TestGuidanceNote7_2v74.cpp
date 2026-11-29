@@ -93,7 +93,7 @@ TEST(GuidanceNote7_2v74, LambertConicConformal2SpSouthernHemisphere)
 }
 
 // 3.4.1.1: the reverse formulas use atan2, valid when |theta'| exceeds 90 degrees. theta' = n (lambda - lambdaF) = 100 deg here.
-TEST(GuidanceNote7_2v74, DISABLED_LambertConicConformal2SpRoundTripWithThetaAboveNinetyDegrees)
+TEST(GuidanceNote7_2v74, LambertConicConformal2SpRoundTripWithThetaAboveNinetyDegrees)
 {
 	auto const transform = CreateParameterizedTransform("Lambert_Conformal_Conic_2SP", 6378137.0, ComputeSemiMinorAxis(6378137.0, 298.257222101), {
 		{ "latitude_of_origin", 50.0 }, { "central_meridian", 4.0 },
@@ -112,7 +112,7 @@ TEST(GuidanceNote7_2v74, LambertConicConformal1SpVariantA)
 }
 
 // 3.4.1.2: the reverse formulas use atan2; theta' = n (lambda - lambdaO) = 104 deg here.
-TEST(GuidanceNote7_2v74, DISABLED_LambertConicConformal1SpRoundTripWithThetaAboveNinetyDegrees)
+TEST(GuidanceNote7_2v74, LambertConicConformal1SpRoundTripWithThetaAboveNinetyDegrees)
 {
 	auto const transform = CreateParameterizedTransform("Lambert_Conformal_Conic_1SP", 6378137.0, ComputeSemiMinorAxis(6378137.0, 298.257222101), {
 		{ "latitude_of_origin", 60.0 }, { "central_meridian", 0.0 }, { "scale_factor", 1.0 },

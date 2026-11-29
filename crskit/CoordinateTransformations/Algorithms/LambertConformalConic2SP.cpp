@@ -62,7 +62,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 		auto const r = (_n >= 0 ? 1.0 : -1.0) * sqrt(pow(x - _falseEasting, 2.0) + pow(_rf - (y - _falseNorthing), 2.0));
 		auto const t = pow(r / (_semiMajorAxis * _f), 1.0 / _n);
-		phi = M_PI / 2.0 * atan(t);
+		phi = M_PI / 2.0 - 2.0 * atan(t);
 		double diferencia;
 		int iteration = 0;
 
@@ -74,7 +74,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		}
 		while (diferencia > EPSILON && ++iteration < 50); // cap: avoid an infinite loop on non-convergent / NaN input
 
-		auto const theta = atan((x - _falseEasting) / (_rf - (y - _falseNorthing)));
+		auto const eastingDifference = x - _falseEasting;
+		auto const northingDifference = _rf - (y - _falseNorthing);
+		auto const theta = _n > 0 ? atan2(eastingDifference, northingDifference) : atan2(-eastingDifference, -northingDifference);
 		lambda = theta / _n + _falseOriginLongitude;
 	}
 #pragma endregion

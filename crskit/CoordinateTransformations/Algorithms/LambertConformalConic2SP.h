@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Lambert Conic Conformal (2SP), with two standard parallels (method 9802).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.1.
 	class LambertConformalConic2SP final
 	: public MapProjectionBase
 	{
