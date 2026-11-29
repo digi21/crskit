@@ -1,6 +1,6 @@
 // MadridToEd50Polynomial, the Madrid to ED50 polynomial of the European Petroleum Survey Group (EPSG) method 9617, from
 // the formula of document 373-7-2 of the International Association of Oil & Gas Producers (IOGP)
-// (EPSG Guidance Note 7-2), section 2.3.1.3. The expected values come from the polynomial written in this file from
+// (EPSG Guidance Note 7-2, July 2026 revision), section 4.7.4. The expected values come from the polynomial written in this file from
 // that text with the coefficients of operations 1026 (mean for Spain) and 1027 (north of Spain), not from crskit.
 
 #include <array>
@@ -73,10 +73,9 @@ namespace
 }
 
 // Worked example of the Guidance Note: north zone coefficients, latitude 42 deg 38' 52.77" N = 42.647992 degrees and
-// longitude 3 deg 39' 34.57" E of Madrid = 3.659603 degrees. The Guidance Note prints dLatitude = +4.05" and, after
-// correcting its B1 coefficient to 0.08352 as the EPSG dataset does, dLongitude = -13270.54" and a longitude of
-// 0 deg 01' 35.97" W of Greenwich.
-TEST(MadridToEd50Polynomial, GuidanceNoteExampleMatchesEpsgCorrectedValues)
+// longitude 3 deg 39' 34.57" E of Madrid = 3.659603 degrees. The Guidance Note prints dLatitude = +4.05",
+// dLongitude = -13270.54" and a longitude of 0 deg 01' 35.97" W of Greenwich.
+TEST(MadridToEd50Polynomial, GuidanceNoteExampleMatchesPrintedValues)
 {
 	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1027));
 	auto const point = transform->Transform({ 3.659603, 42.647992 });
@@ -159,7 +158,7 @@ TEST(MadridToEd50Polynomial, CatalogueOperation1026ReproducesGuidanceNotePolynom
 	}
 }
 
-// The catalogue transformation for operation 1027 reproduces the Guidance Note example with B1 corrected to the EPSG value 0.08352.
+// The catalogue transformation for operation 1027 reproduces the Guidance Note example.
 TEST(MadridToEd50Polynomial, CatalogueOperation1027ReproducesGuidanceNoteExample)
 {
 	auto const point = CreateCatalogueTransformation(kMadrid1870MadridCode, kEd50Code, 1027)->GetMathTransform()->Transform({ 42.647992, 3.659603 });

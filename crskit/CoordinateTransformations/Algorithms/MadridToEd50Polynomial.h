@@ -11,7 +11,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 {
 	// European Petroleum Survey Group (EPSG) coordinate operation method 9617, Madrid to European Datum 1950 (ED50)
 	// polynomial, as defined in document 373-7-2 of the International Association of Oil & Gas Producers (IOGP) (EPSG Guidance
-	// Note 7-2, November 2009 revision), section 2.3.1.3:
+	// Note 7-2, July 2026 revision), section 4.7.4:
 	//   dLatitude  (arc-seconds) = A0 + A1 * latitude + A2 * longitude + A3 * H
 	//   dLongitude (arc-seconds) = B00 + B0 + B1 * latitude + B2 * longitude + B3 * H
 	// with latitude and longitude in decimal degrees, the longitude measured from the Madrid meridian, and H the
