@@ -10,6 +10,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Transverse Mercator (9807).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.3.1.
 	class TransverseMercator final
 	: public MapProjectionBase
 	{

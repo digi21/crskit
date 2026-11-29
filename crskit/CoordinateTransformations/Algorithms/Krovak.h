@@ -11,6 +11,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	// Krovak (9819) and Krovak Modified (1042) of GN7-2. The formulas yield (southing, westing); the North Orientated
 	// methods (1041, 1043) are the same formulas on a CRS with axes east and north, and CreateProjectionTransforms maps one
 	// onto the other.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, sections 3.4.2.1 to 3.4.2.4.
 	class Krovak
 	: public MapProjectionBase
 	{

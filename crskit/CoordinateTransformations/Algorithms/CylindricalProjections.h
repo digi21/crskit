@@ -37,6 +37,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	};
 
 	// Equal Earth, 1078.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.7.4.
 	class EqualEarth final : public SimpleProjection
 	{
 		Authalic _authalic;

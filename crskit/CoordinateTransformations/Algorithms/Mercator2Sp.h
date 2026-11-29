@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Mercator variant B (9805).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.1.
 	class Mercator2Sp final
 	: public MapProjectionBase
 	{

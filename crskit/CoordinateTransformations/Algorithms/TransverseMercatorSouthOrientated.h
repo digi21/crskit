@@ -11,6 +11,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
 	// Westing W = FE - E' and southing S = FN - N', with (E', N') the Transverse Mercator coordinates of the same
 	// point for a zero false origin (GN7-2, method 9808).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.3.4.
 	class TransverseMercatorSouthOrientated final
 	: public MapProjectionBase
 	{

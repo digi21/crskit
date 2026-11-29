@@ -8,6 +8,8 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// Hotine Oblique Mercator variant A (9812).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.4.1.
 	class HotineObliqueMercator final
 	: public MapProjectionBase
 	{

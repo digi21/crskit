@@ -71,6 +71,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	// Transverse Mercator Zoned Grid System, 9824 (UTM grid systems): the zone comes from the longitude and its number
 	// times 10^6 is added to the easting.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.3.3.
 	class TransverseMercatorZonedGrid final : public MapProjectionBase
 	{
 		double _initialLongitude;	// degrees

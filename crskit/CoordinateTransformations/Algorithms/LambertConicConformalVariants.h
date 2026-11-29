@@ -48,6 +48,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	};
 
 	// 9826: as LCC 1SP but with axes west and north, W = FE - r sin(theta).
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.4.
 	class LambertConicConformalWestOrientated final : public LambertConicConformalVariant
 	{
 	public:
@@ -56,6 +57,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	};
 
 	// 1102: LCC 1SP whose false easting and northing are given at a false origin instead of the natural origin.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.3.
 	class LambertConicConformal1SPVariantB final : public LambertConicConformalVariant
 	{
 	public:
@@ -64,6 +66,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	};
 
 	// 1051: LCC 2SP with the ellipsoid scaled by K.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.6.
 	class LambertConicConformal2SPMichigan final : public LambertConicConformalVariant
 	{
 	public:
@@ -72,6 +75,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	};
 
 	// 9803: LCC 2SP with the grid rotated by alpha = 29.2985 arc-seconds.
+	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1.5.
 	class LambertConicConformal2SPBelgium final : public LambertConicConformalVariant
 	{
 	public:
