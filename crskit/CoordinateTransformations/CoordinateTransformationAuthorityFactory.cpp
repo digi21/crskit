@@ -15,6 +15,7 @@
 #include "Algorithms/GeocentricTranslations.h"
 #include "Algorithms/PositionVectorTransformation.h"
 #include "Algorithms/CoordinateFrameRotation.h"
+#include "Algorithms/MadridToEd50Polynomial.h"
 #include "ConcatenatedTransform.h"
 #include "CoordinateOperation.h"
 #include "Passthrough.h"
@@ -200,6 +201,11 @@ namespace CrsKit::Epsg
 		else
 		{
 			mathTransform = CreateMathTransform(operationCode);
+
+			// Madrid to ED50 polynomial: the third coordinate is H, the input of the polynomial, and the transform returns it unchanged.
+			if (requiresThreeCoordinates)
+				if (auto const polynomial = dynamic_pointer_cast<MadridToEd50Polynomial>(mathTransform))
+					mathTransform = make_shared<MadridToEd50Polynomial>(polynomial->GetCoefficients(), polynomial->GetIsInverse(), true);
 
 			// With three coordinates, an operation that receives longitude and latitude leaves the ellipsoidal height unchanged:
 			// TransformXyzToZxy moves the height to the first coordinate, which PassThrough does not change.

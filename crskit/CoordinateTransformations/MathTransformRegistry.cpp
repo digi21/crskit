@@ -542,7 +542,7 @@ namespace CrsKit
 			parameter("rotation", ParameterType::Angular, 8602) });
 
 		MathTransformGenerics::Register<A::MadridToEd50Polynomial>({
-			mathTransform("Madrid_to_ED50_polynomial"), authorityOperation("EPSG", 9617),
+			mathTransform("Madrid_to_ED50_polynomial"), mathTransform("Madrid_to_ED50_polynomial_3D"), authorityOperation("EPSG", 9617),
 			parameter("A0", ParameterType::Scalar, 8623),
 			parameter("A1", ParameterType::Scalar, 8624),
 			parameter("A2", ParameterType::Scalar, 8625),

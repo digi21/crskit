@@ -4,7 +4,10 @@
 // that text with the coefficients of operations 1026 (mean for Spain) and 1027 (north of Spain), not from crskit.
 
 #include <array>
+#include <cmath>
 #include <format>
+#include <string>
+#include <vector>
 
 #include "TestBase.h"
 #include "../crskit/CoordinateTransformations/CoordinateOperation.h"
@@ -50,13 +53,30 @@ namespace
 		return { position.latitude + deltaLatitudeArcSeconds / 3600.0, position.longitude + deltaLongitudeArcSeconds / 3600.0 };
 	}
 
+	// Polynomial of the Guidance Note for the gravity-related height Hs in metres.
+	auto ApplyGuidanceNotePolynomial(PolynomialCoefficients const& coefficients, Position const& position, double height) -> Position
+	{
+		auto const deltaLatitudeArcSeconds = coefficients.a0 + coefficients.a1 * position.latitude + coefficients.a2 * position.longitude + coefficients.a3 * height;
+		auto const deltaLongitudeArcSeconds = coefficients.b00 + coefficients.b0 + coefficients.b1 * position.latitude + coefficients.b2 * position.longitude + coefficients.b3 * height;
+		return { position.latitude + deltaLatitudeArcSeconds / 3600.0, position.longitude + deltaLongitudeArcSeconds / 3600.0 };
+	}
+
+	// Gravity-related test heights in metres: 0, 600 and 2500.
+	constexpr std::array<double, 3> kHeights{ 0.0, 600.0, 2500.0 };
+
 	// Well-Known Text (WKT) representation of the math transform with the supplied coefficients; B00 in degrees, as the catalogue parameters reach the transform.
-	auto CreateWkt(PolynomialCoefficients const& coefficients) -> std::string
+	// The name of the transform selects the variant without H (Madrid_to_ED50_polynomial) or with H (Madrid_to_ED50_polynomial_3D).
+	auto CreateWkt(PolynomialCoefficients const& coefficients, char const* name = "Madrid_to_ED50_polynomial") -> std::string
 	{
 		return std::format(
-			"PARAM_MT[\"Madrid_to_ED50_polynomial\",PARAMETER[\"A0\",{}],PARAMETER[\"A1\",{}],PARAMETER[\"A2\",{}],PARAMETER[\"A3\",{}],"
+			"PARAM_MT[\"{}\",PARAMETER[\"A0\",{}],PARAMETER[\"A1\",{}],PARAMETER[\"A2\",{}],PARAMETER[\"A3\",{}],"
 			"PARAMETER[\"B00\",{:.17g}],PARAMETER[\"B0\",{}],PARAMETER[\"B1\",{}],PARAMETER[\"B2\",{}],PARAMETER[\"B3\",{}]]",
-			coefficients.a0, coefficients.a1, coefficients.a2, coefficients.a3, coefficients.b00 / 3600.0, coefficients.b0, coefficients.b1, coefficients.b2, coefficients.b3);
+			name, coefficients.a0, coefficients.a1, coefficients.a2, coefficients.a3, coefficients.b00 / 3600.0, coefficients.b0, coefficients.b1, coefficients.b2, coefficients.b3);
+	}
+
+	auto CreateWkt3D(PolynomialCoefficients const& coefficients) -> std::string
+	{
+		return CreateWkt(coefficients, "Madrid_to_ED50_polynomial_3D");
 	}
 
 	auto CreateOperationSelectionOptions(int operationCode) -> CoordinateTransformationOptions
@@ -69,6 +89,25 @@ namespace
 		auto const factory = GetCoordinateSystemAuthorityFactory();
 		return GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
 			factory->CreateCoordinateSystem(sourceCode), factory->CreateCoordinateSystem(targetCode), CreateOperationSelectionOptions(operationCode));
+	}
+
+	// Compound CRS of the catalogue horizontal CRS and a vertical CRS given as WKT1, as COMPD_CS text.
+	auto CreateCompound(int horizontalCode, std::string const& verticalWkt) -> std::shared_ptr<CoordinateSystem>
+	{
+		auto const horizontal = GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(horizontalCode);
+		return GetCoordinateSystemFactory()->CreateFromWkt(std::format("COMPD_CS[\"{} + height\",{},{}]", horizontal->GetName(), horizontal->GetWkt(WktVersion::Wkt1), verticalWkt));
+	}
+
+	auto CreateCompoundTransformation(int sourceCode, int targetCode, std::string const& verticalWkt, int operationCode)
+	{
+		return GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+			CreateCompound(sourceCode, verticalWkt), CreateCompound(targetCode, verticalWkt), CreateOperationSelectionOptions(operationCode));
+	}
+
+	// WKT1 of the vertical CRS EPSG:5782, Alicante height, in metres.
+	auto GetAlicanteHeightWkt() -> std::string
+	{
+		return GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(5782)->GetWkt(WktVersion::Wkt1);
 	}
 }
 
@@ -189,4 +228,201 @@ TEST(MadridToEd50Polynomial, WithoutOperationSelectionFactoryThrowsMultipleTrans
 	auto const factory = GetCoordinateSystemAuthorityFactory();
 	EXPECT_THROW(static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
 		factory->CreateCoordinateSystem(kMadrid1870MadridCode), factory->CreateCoordinateSystem(kEd50Code))), MultipleTransformationsFoundException);
+}
+
+// The WKT name Madrid_to_ED50_polynomial_3D creates the variant with H: three dimensions in and out.
+TEST(MadridToEd50Polynomial, ThreeDimensionalVariantHasThreeDimensions)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(kOperation1026));
+	EXPECT_EQ(3, transform->GetSourceDimension());
+	EXPECT_EQ(3, transform->GetTargetDimension());
+	EXPECT_EQ(3, transform->GetInverse()->GetSourceDimension());
+	EXPECT_EQ(2, GetMathTransformFactory()->CreateFromWkt(CreateWkt(kOperation1026))->GetSourceDimension());
+	EXPECT_THROW(static_cast<void>(transform->Transform({ 3.659603, 42.647992 })), DimensionMismatchException);
+}
+
+// With H = 0 m, the three-dimensional variant returns numerically equal longitude and latitude values to those of the two-dimensional variant, at the
+// point of the Guidance Note example and at the ten points over Spain.
+TEST(MadridToEd50Polynomial, ThreeDimensionalVariantWithZeroHeightEqualsTwoDimensionalVariant)
+{
+	for (auto const& coefficients : { kOperation1026, kOperation1027 })
+	{
+		auto const twoDimensional = GetMathTransformFactory()->CreateFromWkt(CreateWkt(coefficients));
+		auto const threeDimensional = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(coefficients));
+		auto positions = std::vector<Position>{ kPositions.begin(), kPositions.end() };
+		positions.push_back({ 42.647992, 3.659603 });
+		for (auto const& position : positions)
+		{
+			auto const expected = twoDimensional->Transform({ position.longitude, position.latitude });
+			auto const point = threeDimensional->Transform({ position.longitude, position.latitude, 0.0 });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_EQ(expected[0], point[0]) << position.latitude << ' ' << position.longitude;
+			EXPECT_EQ(expected[1], point[1]) << position.latitude << ' ' << position.longitude;
+			EXPECT_EQ(0.0, point[2]);
+
+			auto const expectedInverse = twoDimensional->GetInverse()->Transform({ position.longitude, position.latitude });
+			auto const inversePoint = threeDimensional->GetInverse()->Transform({ position.longitude, position.latitude, 0.0 });
+			EXPECT_EQ(expectedInverse[0], inversePoint[0]);
+			EXPECT_EQ(expectedInverse[1], inversePoint[1]);
+		}
+	}
+}
+
+// With H = 600 m and H = 2500 m, the three-dimensional variant equals the polynomial of the Guidance Note with the A3 and B3
+// terms, to 1e-9 degrees, and returns H unchanged.
+TEST(MadridToEd50Polynomial, ThreeDimensionalVariantMatchesGuidanceNotePolynomialWithHeight)
+{
+	for (auto const& coefficients : { kOperation1026, kOperation1027 })
+	{
+		auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(coefficients));
+		for (auto const& position : kPositions)
+			for (auto const height : kHeights)
+			{
+				auto const expected = ApplyGuidanceNotePolynomial(coefficients, position, height);
+				auto const point = transform->Transform({ position.longitude, position.latitude, height });
+				ASSERT_EQ(3u, point.size());
+				EXPECT_NEAR(expected.longitude, point[0], 1e-9) << position.latitude << ' ' << position.longitude << ' ' << height;
+				EXPECT_NEAR(expected.latitude, point[1], 1e-9) << position.latitude << ' ' << position.longitude << ' ' << height;
+				EXPECT_EQ(height, point[2]);
+			}
+	}
+
+	// The height changes the result: at the Madrid meridian, 2500 m moves the latitude by more than 0.03 arc-seconds.
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(kOperation1026));
+	auto const pointAtZeroHeight = transform->Transform({ 0.0, 40.4, 0.0 });
+	auto const pointAtHeight2500Metres = transform->Transform({ 0.0, 40.4, 2500.0 });
+	EXPECT_GT(std::fabs(pointAtHeight2500Metres[1] - pointAtZeroHeight[1]) * 3600.0, 0.03);
+}
+
+// The inverse of the three-dimensional variant recovers the Madrid longitude and latitude within 1e-11 degrees and returns H unchanged.
+TEST(MadridToEd50Polynomial, ThreeDimensionalInverseReturnsTheMadridPositionAndHeight)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(kOperation1026));
+	auto const inverse = transform->GetInverse();
+	for (auto const& position : kPositions)
+		for (auto const height : kHeights)
+		{
+			auto const ed50 = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+			auto const point = inverse->Transform({ ed50.longitude, ed50.latitude, height });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_NEAR(position.longitude, point[0], 1e-11) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(position.latitude, point[1], 1e-11) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_EQ(height, point[2]);
+
+			auto const forward = inverse->GetInverse()->Transform({ position.longitude, position.latitude, height });
+			EXPECT_NEAR(ed50.longitude, forward[0], 1e-9);
+			EXPECT_NEAR(ed50.latitude, forward[1], 1e-9);
+		}
+}
+
+// The WKT of the three-dimensional variant, forward and inverse, keeps the name with the suffix _3D and creates transforms that
+// return the same coordinates.
+TEST(MadridToEd50Polynomial, ThreeDimensionalWktRoundTripKeepsTheCoordinates)
+{
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(CreateWkt3D(kOperation1026));
+	auto const wkt = transform->GetWkt();
+	EXPECT_NE(std::string::npos, wkt.find("Madrid_to_ED50_polynomial_3D")) << wkt;
+	auto const inverseWkt = transform->GetInverse()->GetWkt();
+	EXPECT_EQ(0u, inverseWkt.find("INVERSE_MT[")) << inverseWkt;
+	EXPECT_NE(std::string::npos, inverseWkt.find("Madrid_to_ED50_polynomial_3D")) << inverseWkt;
+
+	auto const reparsed = GetMathTransformFactory()->CreateFromWkt(wkt);
+	auto const reparsedInverse = GetMathTransformFactory()->CreateFromWkt(inverseWkt);
+	EXPECT_EQ(3, reparsed->GetSourceDimension());
+	EXPECT_EQ(3, reparsedInverse->GetSourceDimension());
+	for (auto const& position : kPositions)
+		for (auto const height : kHeights)
+		{
+			auto const expected = transform->Transform({ position.longitude, position.latitude, height });
+			auto const point = reparsed->Transform({ position.longitude, position.latitude, height });
+			EXPECT_NEAR(expected[0], point[0], 1e-12);
+			EXPECT_NEAR(expected[1], point[1], 1e-12);
+			EXPECT_EQ(height, point[2]);
+
+			auto const restored = reparsedInverse->Transform(expected);
+			EXPECT_NEAR(position.longitude, restored[0], 1e-11);
+			EXPECT_NEAR(position.latitude, restored[1], 1e-11);
+			EXPECT_EQ(height, restored[2]);
+		}
+}
+
+// Compound CRS EPSG:4903 + EPSG:5782 to EPSG:4230 + EPSG:5782 with operation 1026: the third coordinate, the gravity-related
+// height in metres, is the H of the polynomial and is returned unchanged; the transformation takes (latitude, longitude from
+// Madrid, H) and returns (latitude, longitude from Greenwich, H).
+TEST(MadridToEd50Polynomial, CompoundWithAlicanteHeightUsesTheGravityRelatedHeight)
+{
+	auto const transformation = CreateCompoundTransformation(kMadrid1870MadridCode, kEd50Code, GetAlicanteHeightWkt(), 1026);
+	auto const mathTransform = transformation->GetMathTransform();
+	auto const inverse = mathTransform->GetInverse();
+	ASSERT_EQ(3, mathTransform->GetSourceDimension());
+	ASSERT_EQ(3, mathTransform->GetTargetDimension());
+	for (auto const& position : { kPositions[0], kPositions[4], kPositions[7] })
+		for (auto const height : kHeights)
+		{
+			auto const expected = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+			auto const point = mathTransform->Transform({ position.latitude, position.longitude, height });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_NEAR(expected.latitude, point[0], 1e-9) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(expected.longitude, point[1], 1e-9) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(height, point[2], 1e-9);
+
+			auto const restored = inverse->Transform(point);
+			EXPECT_NEAR(position.latitude, restored[0], 1e-11);
+			EXPECT_NEAR(position.longitude, restored[1], 1e-11);
+			EXPECT_NEAR(height, restored[2], 1e-9);
+		}
+}
+
+// The compound transformation in the opposite direction, EPSG:4230 + EPSG:5782 to EPSG:4903 + EPSG:5782 with operation 1026,
+// uses the inverse polynomial with the same H.
+TEST(MadridToEd50Polynomial, CompoundFromEd50UsesTheGravityRelatedHeight)
+{
+	auto const mathTransform = CreateCompoundTransformation(kEd50Code, kMadrid1870MadridCode, GetAlicanteHeightWkt(), 1026)->GetMathTransform();
+	for (auto const& position : { kPositions[0], kPositions[4], kPositions[7] })
+		for (auto const height : kHeights)
+		{
+			auto const ed50 = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+			auto const point = mathTransform->Transform({ ed50.latitude, ed50.longitude, height });
+			ASSERT_EQ(3u, point.size());
+			EXPECT_NEAR(position.latitude, point[0], 1e-11) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(position.longitude, point[1], 1e-11) << position.latitude << ' ' << position.longitude << ' ' << height;
+			EXPECT_NEAR(height, point[2], 1e-9);
+		}
+}
+
+// A vertical CRS in feet, or with the axis pointing down, still gives the polynomial the height in metres, positive upwards;
+// the third coordinate is returned in the unit and direction of the vertical CRS.
+TEST(MadridToEd50Polynomial, CompoundWithVerticalCrsInFeetOrDepthConvertsHeightToMetres)
+{
+	constexpr auto kFeetWkt = R"WKT(VERT_CS["Test height (ft)",VERT_DATUM["Test datum",2005],UNIT["foot",0.3048],AXIS["Up",UP]])WKT";
+	constexpr auto kDepthWkt = R"WKT(VERT_CS["Test depth",VERT_DATUM["Test datum",2005],UNIT["metre",1],AXIS["Depth",DOWN]])WKT";
+	auto const position = kPositions[7];
+	for (auto const height : { 600.0, 2500.0 })
+	{
+		auto const expected = ApplyGuidanceNotePolynomial(kOperation1026, position, height);
+
+		auto const transformWithHeightInFeet = CreateCompoundTransformation(kMadrid1870MadridCode, kEd50Code, kFeetWkt, 1026)->GetMathTransform();
+		auto const heightInFeet = height / 0.3048;
+		auto const feetPoint = transformWithHeightInFeet->Transform({ position.latitude, position.longitude, heightInFeet });
+		EXPECT_NEAR(expected.latitude, feetPoint[0], 1e-9);
+		EXPECT_NEAR(expected.longitude, feetPoint[1], 1e-9);
+		EXPECT_NEAR(heightInFeet, feetPoint[2], 1e-9);
+
+		auto const transformWithDepthInMetres = CreateCompoundTransformation(kMadrid1870MadridCode, kEd50Code, kDepthWkt, 1026)->GetMathTransform();
+		auto const depthPoint = transformWithDepthInMetres->Transform({ position.latitude, position.longitude, -height });
+		EXPECT_NEAR(expected.latitude, depthPoint[0], 1e-9);
+		EXPECT_NEAR(expected.longitude, depthPoint[1], 1e-9);
+		EXPECT_NEAR(-height, depthPoint[2], 1e-9);
+	}
+}
+
+// Operation 1027 takes the compound path as well as 1026: H = 2500 m moves the result by the A3 and B3 terms of 1027.
+TEST(MadridToEd50Polynomial, CompoundWithOperation1027UsesTheCoefficientsOfThatOperation)
+{
+	auto const mathTransform = CreateCompoundTransformation(kMadrid1870MadridCode, kEd50Code, GetAlicanteHeightWkt(), 1027)->GetMathTransform();
+	auto const position = kPositions[5];
+	auto const expected = ApplyGuidanceNotePolynomial(kOperation1027, position, 2500.0);
+	auto const point = mathTransform->Transform({ position.latitude, position.longitude, 2500.0 });
+	EXPECT_NEAR(expected.latitude, point[0], 1e-9);
+	EXPECT_NEAR(expected.longitude, point[1], 1e-9);
 }

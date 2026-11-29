@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TestSupport.h"
@@ -144,6 +145,92 @@ TEST(CApiTransformation, MadridToEd50WithOperation1026)
 	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), point, ed50Point, 1, nullptr)) << LastErrorMessage();
 	EXPECT_NEAR(40.4, ed50Point[0], 0.01);
 	EXPECT_NEAR(-3.69, ed50Point[1], 0.01);
+}
+
+namespace
+{
+	// Operation 1026 (Madrid 1870 (Madrid) to ED50 (1)): coefficients of the polynomial of EPSG method 9617; B00 in arc-seconds.
+	struct Polynomial1026
+	{
+		double a0{ 8.4386918 }, a1{ -0.0972 }, a2{ -0.03672 }, a3{ 4.06e-05 };
+		double b00{ -13276.58 }, b0{ 2.6620443 }, b1{ 0.07992 }, b2{ -0.0036 }, b3{ -1.09e-05 };
+
+		// (latitude, longitude from Greenwich) in degrees for a position (latitude, longitude from Madrid) in degrees and H in metres.
+		auto Apply(double latitude, double longitude, double height) const -> std::pair<double, double>
+		{
+			auto const deltaLatitude = a0 + a1 * latitude + a2 * longitude + a3 * height;
+			auto const deltaLongitude = b00 + b0 + b1 * latitude + b2 * longitude + b3 * height;
+			return { latitude + deltaLatitude / 3600.0, longitude + deltaLongitude / 3600.0 };
+		}
+	};
+
+	// Compound CRS made of the catalogue CRS of the two codes, created from WKT 2.
+	auto CreateCompoundFromEpsg(int32_t horizontalCode, int32_t verticalCode) -> Crs
+	{
+		auto const getWkt2_2019 = [](crskit_crs const* crs)
+		{
+			std::size_t required{};
+			EXPECT_EQ(CRSKIT_E_BUFFER_TOO_SMALL, crskit_crs_get_wkt(crs, CRSKIT_WKT2_2019, nullptr, 0, &required));
+			std::string wkt(required, '\0');
+			EXPECT_EQ(CRSKIT_OK, crskit_crs_get_wkt(crs, CRSKIT_WKT2_2019, wkt.data(), wkt.size(), &required)) << LastErrorMessage();
+			wkt.resize(required - 1);
+			return wkt;
+		};
+		auto const wkt = "COMPOUNDCRS[\"compound\"," + getWkt2_2019(CreateFromEpsg(horizontalCode).get()) + "," + getWkt2_2019(CreateFromEpsg(verticalCode).get()) + "]";
+		crskit_crs* crs{};
+		EXPECT_EQ(CRSKIT_OK, crskit_crs_create_from_wkt(wkt.c_str(), &crs)) << LastErrorMessage() << ": " << wkt;
+		return Crs{ crs };
+	}
+}
+
+// Between the compound CRSs EPSG:4903 + EPSG:5782 and EPSG:4230 + EPSG:5782, operation 1026 gives a transformation with three
+// coordinates (latitude, longitude, gravity-related height in metres) that uses H in the polynomial and returns it unchanged;
+// the inverse transformation returns the Madrid position.
+TEST(CApiTransformation, CompoundMadridToEd50WithOperation1026UsesTheGravityRelatedHeight)
+{
+	auto const madrid = CreateCompoundFromEpsg(4903, 5782);
+	auto const ed50 = CreateCompoundFromEpsg(4230, 5782);
+	ASSERT_NE(nullptr, madrid);
+	ASSERT_NE(nullptr, ed50);
+	EXPECT_EQ(3u, ListOperations(madrid.get(), ed50.get()).size());
+
+	auto const transformation = CreateTransformation(madrid.get(), ed50.get(), 1026);
+	ASSERT_NE(nullptr, transformation);
+	auto const info = TransformationInfo(transformation.get());
+	EXPECT_EQ(1026, info.operation_epsg_code);
+	EXPECT_EQ(3, info.source_dimension);
+	EXPECT_EQ(3, info.target_dimension);
+
+	crskit_transformation* inverseHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(transformation.get(), &inverseHandle)) << LastErrorMessage();
+	Transformation const inverse{ inverseHandle };
+
+	Polynomial1026 const polynomial;
+	// (latitude, longitude from Madrid) in EPSG 4903, with H in metres.
+	for (auto const& [latitude, longitude] : { std::pair{ 36.7, -2.0 }, std::pair{ 40.4, 0.0 }, std::pair{ 43.3, -3.0 } })
+		for (auto const height : { 0.0, 600.0, 2500.0 })
+		{
+			double const point[]{ latitude, longitude, height };
+			double ed50Point[3]{};
+			ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), point, ed50Point, 1, nullptr)) << LastErrorMessage();
+			auto const [expectedLatitude, expectedLongitude] = polynomial.Apply(latitude, longitude, height);
+			EXPECT_NEAR(expectedLatitude, ed50Point[0], 1e-9) << latitude << ' ' << longitude << ' ' << height;
+			EXPECT_NEAR(expectedLongitude, ed50Point[1], 1e-9) << latitude << ' ' << longitude << ' ' << height;
+			EXPECT_NEAR(height, ed50Point[2], 1e-9);
+
+			// With H != 0 m, the A3 * H and B3 * H terms change the latitude and longitude relative to H = 0 m.
+			if (0.0 != height)
+			{
+				auto const [latitudeAtZero, longitudeAtZero] = polynomial.Apply(latitude, longitude, 0.0);
+				EXPECT_GT(std::fabs(expectedLatitude - latitudeAtZero) + std::fabs(expectedLongitude - longitudeAtZero), 1e-8);
+			}
+
+			double restored[3]{};
+			ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), ed50Point, restored, 1, nullptr)) << LastErrorMessage();
+			EXPECT_NEAR(latitude, restored[0], 1e-11);
+			EXPECT_NEAR(longitude, restored[1], 1e-11);
+			EXPECT_NEAR(height, restored[2], 1e-9);
+		}
 }
 
 TEST(CApiTransformation, OperationCodeThatDoesNotJoinTheCrsIsNotApplicable)

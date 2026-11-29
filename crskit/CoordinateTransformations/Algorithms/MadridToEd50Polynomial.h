@@ -15,11 +15,16 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 	//   dLatitude  (arc-seconds) = A0 + A1 * latitude + A2 * longitude + A3 * H
 	//   dLongitude (arc-seconds) = B00 + B0 + B1 * latitude + B2 * longitude + B3 * H
 	// with latitude and longitude in decimal degrees, the longitude measured from the Madrid meridian, and H the
-	// gravity-related height in metres. B00 is the longitude of the Madrid meridian from Greenwich in arc-seconds, so the
+	// third coordinate in metres: the gravity-related height in a compound CRS, the ellipsoidal height between geographic 3D CRSs.
+	// B00 is the longitude of the Madrid meridian from Greenwich in arc-seconds, so the
 	// transformed longitude is measured from Greenwich.
 	//
-	// The transform takes (longitude, latitude) in degrees and evaluates the polynomial with H = 0. The inverse is the
-	// fixed-point iteration of the forward polynomial: EPSG defines no reverse formula.
+	// Two variants, selected at construction:
+	//  - Two-dimensional (WKT name Madrid_to_ED50_polynomial): takes (longitude, latitude) in degrees and evaluates the
+	//    polynomial with H = 0.
+	//  - Three-dimensional (WKT name Madrid_to_ED50_polynomial_3D): takes (longitude, latitude, H) with H in metres and
+	//    evaluates the polynomial with that H; H is returned unchanged.
+	// The inverse is the fixed-point iteration of the forward polynomial with the same H: EPSG defines no reverse formula.
 	class MadridToEd50Polynomial final
 	: public IMathTransform
 	{
@@ -40,11 +45,17 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 	private:
 		Coefficients _coefficients;
 		bool _inverse;
+		bool _isThreeDimensional;
 
 	public:
-		MadridToEd50Polynomial(Coefficients const& coefficients, bool inverse);
+		MadridToEd50Polynomial(Coefficients const& coefficients, bool inverse, bool isThreeDimensional = false);
 		explicit MadridToEd50Polynomial(std::shared_ptr<CoordinateSystems::IProjection> const& parameters);
+		// The class name of parameters (Madrid_to_ED50_polynomial or Madrid_to_ED50_polynomial_3D) selects the variant.
 		MadridToEd50Polynomial(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
+
+		auto GetCoefficients() const -> Coefficients const& { return _coefficients; }
+		auto GetIsInverse() const -> bool { return _inverse; }
+		auto GetIsThreeDimensional() const -> bool { return _isThreeDimensional; }
 
 #pragma region IMathTransform members
 

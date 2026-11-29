@@ -9,6 +9,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 	namespace
 	{
 		constexpr auto kArcSecondsPerDegree = 3600.0;
+		constexpr auto kThreeDimensionalName = "Madrid_to_ED50_polynomial_3D";
 
 		// The inverse iteration stops when the maximum absolute change in latitude or longitude between consecutive iterations is
 		// below this threshold, in degrees.
@@ -36,34 +37,44 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 			};
 		}
 
-		// Latitude shift in arc-seconds with H = 0.
-		auto CalculateLatitudeShiftInArcSeconds(MadridToEd50Polynomial::Coefficients const& coefficients, double latitude, double longitude) -> double
+		// True when the class name of parameters is the name of the variant with H.
+		auto IsThreeDimensionalVariant(std::shared_ptr<CoordinateSystems::IProjection> const& parameters) -> bool
 		{
-			return coefficients.a0 + coefficients.a1 * latitude + coefficients.a2 * longitude;
+			return 0 == compareNoCase(parameters->GetClassName().c_str(), kThreeDimensionalName);
 		}
 
-		// Longitude shift in arc-seconds with H = 0, including the change of prime meridian from Madrid to Greenwich.
-		auto CalculateLongitudeShiftInArcSeconds(MadridToEd50Polynomial::Coefficients const& coefficients, double latitude, double longitude) -> double
+		// Latitude shift in arc-seconds for the height H in metres.
+		auto CalculateLatitudeShiftInArcSeconds(MadridToEd50Polynomial::Coefficients const& coefficients, double latitude, double longitude, double height) -> double
 		{
-			return coefficients.b00ArcSeconds + coefficients.b0 + coefficients.b1 * latitude + coefficients.b2 * longitude;
+			return coefficients.a0 + coefficients.a1 * latitude + coefficients.a2 * longitude + coefficients.a3 * height;
+		}
+
+		// Longitude shift in arc-seconds for the height H in metres, including the change of prime meridian
+		// from Madrid to Greenwich.
+		auto CalculateLongitudeShiftInArcSeconds(MadridToEd50Polynomial::Coefficients const& coefficients, double latitude, double longitude, double height) -> double
+		{
+			return coefficients.b00ArcSeconds + coefficients.b0 + coefficients.b1 * latitude + coefficients.b2 * longitude + coefficients.b3 * height;
 		}
 	}
 
-	MadridToEd50Polynomial::MadridToEd50Polynomial(Coefficients const& coefficients, bool inverse)
+	MadridToEd50Polynomial::MadridToEd50Polynomial(Coefficients const& coefficients, bool inverse, bool isThreeDimensional)
 		: _coefficients{coefficients}
 		, _inverse{inverse}
+		, _isThreeDimensional{isThreeDimensional}
 	{
 	}
 
 	MadridToEd50Polynomial::MadridToEd50Polynomial(std::shared_ptr<CoordinateSystems::IProjection> const& parameters)
 		: _coefficients{ReadCoefficients(parameters)}
 		, _inverse{false}
+		, _isThreeDimensional{IsThreeDimensionalVariant(parameters)}
 	{
 	}
 
 	MadridToEd50Polynomial::MadridToEd50Polynomial(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse)
 		: _coefficients{ReadCoefficients(parameters)}
 		, _inverse{inverse}
+		, _isThreeDimensional{IsThreeDimensionalVariant(parameters)}
 	{
 	}
 
@@ -72,20 +83,21 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 	{
 		auto const& coefficients = _coefficients;
 		auto const wkt = std::format(
-			"PARAM_MT[\"Madrid_to_ED50_polynomial\", PARAMETER[\"A0\", {:.17g}], PARAMETER[\"A1\", {:.17g}], PARAMETER[\"A2\", {:.17g}], PARAMETER[\"A3\", {:.17g}], "
+			"PARAM_MT[\"{}\", PARAMETER[\"A0\", {:.17g}], PARAMETER[\"A1\", {:.17g}], PARAMETER[\"A2\", {:.17g}], PARAMETER[\"A3\", {:.17g}], "
 			"PARAMETER[\"B00\", {:.17g}], PARAMETER[\"B0\", {:.17g}], PARAMETER[\"B1\", {:.17g}], PARAMETER[\"B2\", {:.17g}], PARAMETER[\"B3\", {:.17g}]]",
+			_isThreeDimensional ? kThreeDimensionalName : "Madrid_to_ED50_polynomial",
 			coefficients.a0, coefficients.a1, coefficients.a2, coefficients.a3, coefficients.b00ArcSeconds / kArcSecondsPerDegree, coefficients.b0, coefficients.b1, coefficients.b2, coefficients.b3);
 		return _inverse ? std::format("INVERSE_MT[{}]", wkt) : wkt;
 	}
 
 	auto MadridToEd50Polynomial::GetSourceDimension() const -> int
 	{
-		return 2;
+		return _isThreeDimensional ? 3 : 2;
 	}
 
 	auto MadridToEd50Polynomial::GetTargetDimension() const -> int
 	{
-		return 2;
+		return _isThreeDimensional ? 3 : 2;
 	}
 
 	auto MadridToEd50Polynomial::GetIsIdentity() const -> bool
@@ -98,13 +110,22 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		if (point.size() != this->GetSourceDimension())
 			throw DimensionMismatchException(std::format("The point passed by parameters does not have {} dimensions", this->GetSourceDimension()));
 
+		// The variant without H evaluates the polynomial with H = 0 m; the variant with H returns H unchanged.
+		auto const height = _isThreeDimensional ? point[2] : 0.0;
+		auto const buildResult = [&](double longitude, double latitude) -> std::vector<double>
+		{
+			if (_isThreeDimensional)
+				return { longitude, latitude, height };
+			return { longitude, latitude };
+		};
+
 		if (!_inverse)
 		{
 			auto const longitude = point[0];
 			auto const latitude = point[1];
-			return {
-				longitude + CalculateLongitudeShiftInArcSeconds(_coefficients, latitude, longitude) / kArcSecondsPerDegree,
-				latitude + CalculateLatitudeShiftInArcSeconds(_coefficients, latitude, longitude) / kArcSecondsPerDegree };
+			return buildResult(
+				longitude + CalculateLongitudeShiftInArcSeconds(_coefficients, latitude, longitude, height) / kArcSecondsPerDegree,
+				latitude + CalculateLatitudeShiftInArcSeconds(_coefficients, latitude, longitude, height) / kArcSecondsPerDegree);
 		}
 
 		// Fixed-point iteration finds the Madrid coordinates whose forward transformation equals the input ED50 coordinates. The
@@ -115,15 +136,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 		auto latitude = targetLatitude;
 		for (auto iteration = 0; iteration < kMaximumInverseIterationCount; ++iteration)
 		{
-			auto const nextLongitude = targetLongitude - CalculateLongitudeShiftInArcSeconds(_coefficients, latitude, longitude) / kArcSecondsPerDegree;
-			auto const nextLatitude = targetLatitude - CalculateLatitudeShiftInArcSeconds(_coefficients, latitude, longitude) / kArcSecondsPerDegree;
+			auto const nextLongitude = targetLongitude - CalculateLongitudeShiftInArcSeconds(_coefficients, latitude, longitude, height) / kArcSecondsPerDegree;
+			auto const nextLatitude = targetLatitude - CalculateLatitudeShiftInArcSeconds(_coefficients, latitude, longitude, height) / kArcSecondsPerDegree;
 			auto const maximumCoordinateChangeInDegrees = std::max(std::fabs(nextLongitude - longitude), std::fabs(nextLatitude - latitude));
 			longitude = nextLongitude;
 			latitude = nextLatitude;
 
 			// A NaN coordinate change (non-finite input) also ends the loop and returns the NaN coordinates.
 			if (!(maximumCoordinateChangeInDegrees >= kInverseToleranceInDegrees))
-				return { longitude, latitude };
+				return buildResult(longitude, latitude);
 		}
 
 		throw OpenGisException(std::format("The inverse of the Madrid to ED50 polynomial did not converge for the point ({}, {}).", point[0], point[1]));
@@ -131,7 +152,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 
 	auto MadridToEd50Polynomial::GetInverse() -> std::shared_ptr<IMathTransform>
 	{
-		return make_shared<MadridToEd50Polynomial>(_coefficients, !_inverse);
+		return make_shared<MadridToEd50Polynomial>(_coefficients, !_inverse, _isThreeDimensional);
 	}
 #pragma endregion
 }

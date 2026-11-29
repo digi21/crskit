@@ -13,6 +13,7 @@ using namespace CrsKit::Math;
 #include "Algorithms/Geographic2D2Geocentric.h"
 #include "Algorithms/Geographic2D2Geographic3D.h"
 #include "Algorithms/LongitudeRotation.h"
+#include "Algorithms/MadridToEd50Polynomial.h"
 #include "Algorithms/PositionVectorTransformation.h"
 #include "../CoordinateSystems/HorizontalDatum.h"
 #include "../ExtensionManager.h"
@@ -114,6 +115,81 @@ namespace
 		if (1 == steps.size())
 			return steps[0];
 		return std::make_shared<CrsKit::CoordinateTransformations::ConcatenatedTransform>(steps);
+	}
+
+	// Appends the steps of the second argument that take the first two coordinates of a point from (longitude, latitude)
+	// to (longitude, latitude); the third coordinate is the height of 'vertical'. Normally the steps leave the third
+	// coordinate unchanged. When a step is a two-dimensional Madrid to ED50 polynomial (EPSG method 9617) and 'vertical' is a
+	// vertical CRS, that step receives the height in metres, positive upwards, as H, in its three-dimensional variant.
+	auto AppendHorizontalSteps(std::vector<std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform>>& chain, std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& horizontal, std::shared_ptr<CrsKit::CoordinateSystems::CoordinateSystem> const& vertical) -> void
+	{
+		using namespace CrsKit::CoordinateTransformations;
+		using namespace CrsKit::CoordinateTransformations::Algorithms;
+		using StepList = std::vector<std::shared_ptr<IMathTransform>>;
+
+		// The first two coordinates pass through the steps; the third one is not changed.
+		auto const appendUnchangedHeightSteps = [&chain](StepList const& steps)
+		{
+			if (steps.empty())
+				return;
+			auto const transform = 1 == steps.size() ? steps[0] : std::make_shared<ConcatenatedTransform>(steps);
+			chain.push_back(Affine::TransformXyzToZxy());
+			chain.push_back(std::make_shared<PassThrough>(1, transform));
+			chain.push_back(Affine::TransformZxyToXyz());
+		};
+
+		StepList steps;
+		auto const flatten = [&steps](auto const& self, std::shared_ptr<IMathTransform> const& transform) -> void
+		{
+			if (auto const concatenated = std::dynamic_pointer_cast<ConcatenatedTransform>(transform))
+				for (auto const& step : concatenated->GetTransformations())
+					self(self, step);
+			else
+				steps.push_back(transform);
+		};
+		flatten(flatten, horizontal);
+
+		auto const verticalCrs = std::dynamic_pointer_cast<CrsKit::CoordinateSystems::VerticalCoordinateSystem>(vertical);
+		auto const isTwoDimensionalPolynomial = [](std::shared_ptr<IMathTransform> const& step)
+		{
+			auto const polynomial = std::dynamic_pointer_cast<MadridToEd50Polynomial>(step);
+			return nullptr != polynomial && !polynomial->GetIsThreeDimensional();
+		};
+		if (nullptr == verticalCrs || std::ranges::none_of(steps, isTwoDimensionalPolynomial))
+		{
+			appendUnchangedHeightSteps({ horizontal });
+			return;
+		}
+
+		// Conversion of the height of the vertical CRS to metres, positive upwards.
+		auto const metresPerUnit = verticalCrs->GetVerticalUnit().GetMetersPerUnit();
+		auto const upwardsFactor = CrsKit::CoordinateSystems::AxisOrientationEnum::Down == verticalCrs->GetAxis(0).GetOrientation() ? -1.0 : 1.0;
+		auto const heightFactor = metresPerUnit * upwardsFactor;
+		auto const convertHeight = [&chain, heightFactor](bool toMetres)
+		{
+			if (1.0 == heightFactor)
+				return;
+			auto const factor = toMetres ? heightFactor : 1.0 / heightFactor;
+			chain.push_back(Affine::AffineMainDiagonalTransform({ 1.0, 1.0, factor }));
+		};
+
+		StepList pendingSteps;
+		for (auto const& step : steps)
+		{
+			if (!isTwoDimensionalPolynomial(step))
+			{
+				pendingSteps.push_back(step);
+				continue;
+			}
+
+			appendUnchangedHeightSteps(pendingSteps);
+			pendingSteps.clear();
+			auto const polynomial = std::dynamic_pointer_cast<MadridToEd50Polynomial>(step);
+			convertHeight(true);
+			chain.push_back(std::make_shared<MadridToEd50Polynomial>(polynomial->GetCoefficients(), polynomial->GetIsInverse(), true));
+			convertHeight(false);
+		}
+		appendUnchangedHeightSteps(pendingSteps);
 	}
 }
 namespace CrsKit::CoordinateTransformations
@@ -1442,11 +1518,9 @@ namespace CrsKit::CoordinateTransformations
 			AppendVerticalStep(transformations, userSpecifiedVerticalTransformation);
 		}
 
-		// Transformation horizontal
-		transformations.push_back(Affine::TransformXyzToZxy());
+		// Transformation horizontal: the height received here is already in the vertical CRS of the target.
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(geographic3D, horizontalTarget, options);
-		transformations.push_back(make_shared<PassThrough>(1, horizontalTransformation->GetMathTransform()));
-		transformations.push_back(Affine::TransformZxyToXyz());
+		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalTarget);
 
 		return transformations;
 	}
@@ -1457,11 +1531,9 @@ namespace CrsKit::CoordinateTransformations
 		// This is the typical case of WGS 84 + EGM96 -> WGS84
 		// The vertical transformation will be the inverse of WGS84 to EGM96, so it must come after the horizontal transformation has been performed
 
-		// Transformation horizontal
-		transformations.push_back(Affine::TransformXyzToZxy());
+		// Transformation horizontal: the height received here is still in the vertical CRS of the source.
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(horizontalSource, target, options);
-		transformations.push_back(make_shared<PassThrough>(1, horizontalTransformation->GetMathTransform()));
-		transformations.push_back(Affine::TransformZxyToXyz());
+		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalSource);
 
 		// We already have the XY coordinates in WGS84 3D with Z in EGM96. We locate a transformation from WGS84 to EGM96 (which is exactly the inverse of the one
 		// we are looking for) and apply it.
@@ -1545,11 +1617,9 @@ namespace CrsKit::CoordinateTransformations
 			}
 		}
 
-		// Transformation horizontal
-		transformations.push_back(Affine::TransformXyzToZxy());
+		// Transformation horizontal: the height received here is already in the vertical CRS of the target.
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(horizontalSource, horizontalTarget, options);
-		transformations.push_back(make_shared<PassThrough>(1, horizontalTransformation->GetMathTransform()));
-		transformations.push_back(Affine::TransformZxyToXyz());
+		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalTarget);
 
 		return transformations;
 	}
