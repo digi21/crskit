@@ -13,7 +13,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO digi21/crskit
     REF "v${VERSION}"
-    SHA512 01ceb9d5b5ec9e349f906e824520ba91aeeddc8ef667c799e45027ee7494da8f3c7daac408c17ea98db5ff07526ba075274fee57280cb92aeee8305cb0f4e4c5
+    SHA512 d5d92c5e275dcaf2ce671e2dcbe3b545641f976a6ac12bc9942e83e87b75c50f72748a4a70e98096e953ba52cea94f2abe67c861b13da2e1cee732ad92dfdff9
     HEAD_REF main
 )
 
