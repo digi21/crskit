@@ -83,7 +83,8 @@ if(DIGI21_BUILD_TESTS)
         target_compile_definitions(crskit_c_tests PRIVATE GTEST_LINKED_AS_SHARED_LIBRARY=1)
     endif()
 
-    target_link_libraries(crskit_c_tests PRIVATE crskit_c crskit GTest::gtest Threads::Threads)
+    # CMAKE_DL_LIBS: the SQLite amalgamation calls dlopen, which glibc before 2.34 provides in libdl.
+    target_link_libraries(crskit_c_tests PRIVATE crskit_c crskit GTest::gtest Threads::Threads ${CMAKE_DL_LIBS})
 
     if(WIN32)
         add_custom_command(TARGET crskit_c_tests POST_BUILD
