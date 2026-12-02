@@ -1,6 +1,6 @@
 // The C API against the crskit C++ library, which main() initialises with the same EPSG database: the projection, k and
-// gamma, the geodesic problems and a datum transformation give the same doubles bit for bit, except the inverse projection on
-// Windows (kInverseToleranceDegrees).
+// gamma, the geodesic problems and a datum transformation give the same doubles bit for bit on Linux; on Windows only the
+// geodesic problems do, and the other comparisons use the tolerances below.
 
 #include <algorithm>
 #include <cmath>
@@ -59,13 +59,19 @@ namespace
 			EXPECT_LE(maximumDifference, tolerance);
 	}
 
-	// Latitudes and longitudes of the inverse projection. On Windows, where crskit_c links the static C runtime (/MT) and the
-	// crskit DLL the dynamic one (/MD), a few values of the iterative inverse Lambert Conformal Conic differ in the last bits,
-	// so the inverse comparison allows 1e-12 degrees there; on Linux the values are identical.
+	// On Windows, crskit_c uses the static C runtime (/MT) and the crskit DLL the dynamic one (/MD). Their mathematical
+	// functions can return different double values, so the projection, scale factor, convergence and datum transformation
+	// comparisons use these tolerances. On Linux, these comparisons require equal values.
 #ifdef _WIN32
+	constexpr double kProjectedCoordinateToleranceMetres = 1e-8;
 	constexpr double kInverseToleranceDegrees = 1e-12;
+	constexpr double kScaleFactorTolerance = 1e-14;
+	constexpr double kConvergenceToleranceDegrees = 1e-12;
 #else
+	constexpr double kProjectedCoordinateToleranceMetres = 0.0;
 	constexpr double kInverseToleranceDegrees = 0.0;
+	constexpr double kScaleFactorTolerance = 0.0;
+	constexpr double kConvergenceToleranceDegrees = 0.0;
 #endif
 }
 
@@ -89,7 +95,7 @@ TEST(CApiAgainstCppApi, ProjectionEqualsTransformPoints)
 
 		std::vector<double> forward(points.size());
 		ASSERT_EQ(CRSKIT_OK, crskit_projection_forward(crs.get(), points.data(), forward.data(), pointCount, nullptr)) << LastErrorMessage();
-		ExpectDoublesEqualWithinTolerance(cppTransform->TransformPoints(points), forward);
+		ExpectDoublesEqualWithinTolerance(cppTransform->TransformPoints(points), forward, kProjectedCoordinateToleranceMetres);
 
 		std::vector<double> inverse(points.size());
 		ASSERT_EQ(CRSKIT_OK, crskit_projection_inverse(crs.get(), forward.data(), inverse.data(), pointCount, nullptr)) << LastErrorMessage();
@@ -99,7 +105,7 @@ TEST(CApiAgainstCppApi, ProjectionEqualsTransformPoints)
 
 // k and gamma against CrsKit::CoordinateSystems::GetPointScaleFactorAndConvergence, including the Madrid and Paris prime
 // meridians and the grads of EPSG 27572.
-TEST(CApiAgainstCppApi, ScaleFactorAndConvergenceEqualTheCppApiBitForBit)
+TEST(CApiAgainstCppApi, ScaleFactorAndConvergenceMatchTheCppApiWithinTolerance)
 {
 	struct Case { int projectedCode; double centreLatitude; double centreLongitude; };
 	for (auto const& [projectedCode, centreLatitude, centreLongitude] : { Case{ 23030, 40.0, -3.0 }, Case{ 25830, 40.0, -3.0 }, Case{ 24200, 18.0, -77.0 },
@@ -122,8 +128,8 @@ TEST(CApiAgainstCppApi, ScaleFactorAndConvergenceEqualTheCppApiBitForBit)
 			expectedScaleFactors[i] = expected.ScaleFactor;
 			expectedConvergences[i] = CrsKit::Math::RADIANS_TO_DEGREES(expected.ConvergenceRadians);
 		}
-		ExpectDoublesEqualWithinTolerance(expectedScaleFactors, scaleFactors);
-		ExpectDoublesEqualWithinTolerance(expectedConvergences, convergences);
+		ExpectDoublesEqualWithinTolerance(expectedScaleFactors, scaleFactors, kScaleFactorTolerance);
+		ExpectDoublesEqualWithinTolerance(expectedConvergences, convergences, kConvergenceToleranceDegrees);
 	}
 }
 
@@ -153,7 +159,7 @@ TEST(CApiAgainstCppApi, GeodesicEqualsTheCppAlgorithmBitForBit)
 	ExpectDoublesEqualWithinTolerance(expectedAzimuths, azimuths);
 }
 
-TEST(CApiAgainstCppApi, DatumTransformationEqualsTheCppApiBitForBit)
+TEST(CApiAgainstCppApi, DatumTransformationMatchesTheCppApiWithinTolerance)
 {
 	auto const source = CreateCppCrs(23030);
 	auto const target = CreateCppCrs(25830);
@@ -175,5 +181,5 @@ TEST(CApiAgainstCppApi, DatumTransformationEqualsTheCppApiBitForBit)
 		}
 	std::vector<double> transformed(points.size());
 	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(transformation.get(), points.data(), transformed.data(), points.size() / 2, nullptr)) << LastErrorMessage();
-	ExpectDoublesEqualWithinTolerance(cppTransform->TransformPoints(points), transformed);
+	ExpectDoublesEqualWithinTolerance(cppTransform->TransformPoints(points), transformed, kProjectedCoordinateToleranceMetres);
 }

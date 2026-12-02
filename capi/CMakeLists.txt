@@ -62,8 +62,8 @@ endif()
 
 # ---------------------------------------------------------------------------
 # Tests (GoogleTest). They call crskit_c through capi/include/crskit_c.h; TestAgainstCppApi.cpp also links the crskit C++
-# library, as the reference for comparing C API results; inverse projection comparisons allow 1e-12 degrees on Windows and
-# require equal values on Linux.
+# library, as the reference for comparing C API results; on Windows those comparisons allow tolerances, except the
+# geodesic problems, and on Linux they require equal values.
 # ---------------------------------------------------------------------------
 if(DIGI21_BUILD_TESTS)
     file(GLOB CRSKIT_C_TEST_SOURCES CONFIGURE_DEPENDS
