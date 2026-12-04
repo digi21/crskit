@@ -58,6 +58,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		y = _c.falseNorthing + _c.rF - r * cos(theta);
 	}
 
+	auto LambertConicConformalVariant::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// Snyder (1987), Map Projections - A Working Manual, chapter 15: k = r n / (a m) and gamma = n * dLambda, with r of
+		// Radius, which contains the scale factor at the natural origin (1102, 9826) or the ellipsoid scaling factor K of
+		// Michigan (GN7-2, July 2026 revision, section 3.4.1.6). Belgium subtracts alpha from theta (section 3.4.1.5), and so
+		// from gamma. For the west-orientated variant, gamma refers to the easting and northing axes of GetGeo2ProjAxes.
+		return { Radius(phi) * _c.n / (_a * M(phi)), _c.n * LongitudeFromOrigin(lambda, _c.longitudeOfOrigin) - _c.alpha };
+	}
+
 	auto LambertConicConformalVariant::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		auto const dE = _c.west ? _c.falseEasting - x : x - _c.falseEasting;

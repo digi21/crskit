@@ -49,6 +49,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 		_transverseMercator->Proj2Geo(_falseEasting - x, _falseNorthing - y, lambda, phi);
 	}
+
+	auto TransverseMercatorSouthOrientated::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// W = FE - E' and S = FN - N' (GN7-2, July 2026 revision, section 3.5.3.4) reverse both axes of Transverse Mercator: on
+		// the easting and northing axes of GetGeo2ProjAxes, k and gamma are those of Transverse Mercator.
+		return _transverseMercator->GetPointScaleFactorAndConvergence(lambda, phi);
+	}
 #pragma endregion
 #pragma region IMathTransform members
 	auto TransverseMercatorSouthOrientated::GetInverse() -> std::shared_ptr<IMathTransform>

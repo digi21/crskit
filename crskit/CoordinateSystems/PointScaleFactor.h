@@ -9,8 +9,12 @@ namespace CrsKit::CoordinateSystems
 	using CoordinateTransformations::Algorithms::MapProjections::PointScaleFactorAndConvergence;
 
 	// Returns true when the projection of 'crs' computes k and gamma: with a formula for Transverse Mercator (EPSG 9807,
-	// when _FORMULAS_JHS is defined), Lambert Conformal Conic 1SP (9801) and 2SP (9802), Mercator 1SP (9804) and 2SP (9805),
-	// and numerically for the other methods that MapProjectionBase::IsConformal marks as conformal.
+	// when _FORMULAS_JHS is defined), its Zoned Grid System (9824) and South Orientated (9808) forms, Lambert Conformal Conic
+	// 1SP (9801), 2SP (9802), 1SP variant B (1102), West Orientated (9826), 2SP Michigan (1051) and 2SP Belgium (9803),
+	// Mercator 1SP (9804) and 2SP (9805), Oblique Stereographic (9809), Polar Stereographic variants A, B and C (9810, 9829,
+	// 9830) and Hotine Oblique Mercator variants A and B (9812, 9815), and numerically for the other methods that
+	// MapProjectionBase::IsConformal marks as conformal: Krovak (9819, 1041), Laborde Oblique Mercator (9813) and New Zealand
+	// Map Grid (9811).
 	[[nodiscard]] _modeCrsKit auto SupportsPointScaleFactorAndConvergence(ProjectedCoordinateSystem const& crs) -> bool;
 
 	// Point scale factor (dimensionless) and meridian convergence (radians, grid north clockwise from true north) of 'crs'

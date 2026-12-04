@@ -84,6 +84,29 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		y = _falseNorthing + 2 * _r * _scaleFactorAtNaturalOrigin * (sin(X) * cos(_x0) - cos(X) * sin(_x0) * cos(L - _l0)) / B;
 	}
 
+	auto ObliqueStereographic::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// Derived from GN7-2, July 2026 revision, section 3.6.1.1, by differentiating its two steps:
+		// - the conformal map of the ellipsoid onto the sphere of radius R, (phi, lambda - lambdaO) -> (chi, n (lambda - lambdaO)),
+		//   which keeps the direction of the meridians and scales the parallel by R n cos(chi) / (a m), m = cos(phi) / sqrt(1 - e2 sin2(phi));
+		// - the stereographic projection of that sphere from chi0, whose scale is 2 k0 / B (Snyder 1987, Map Projections - A
+		//   Working Manual, chapter 21) and whose image of the meridian has the direction
+		//   (-sin(dL) (sin(chi) + sin(chi0)), cos(chi) cos(chi0) + cos(dL) (1 + sin(chi) sin(chi0))), from dx/dchi and dy/dchi.
+		auto const sinPhi = sin(phi);
+		auto const sphereLongitudeFromOrigin = _n * LongitudeFromOrigin(lambda, _l0);
+		auto const w = _c * pow((1 + sinPhi) / (1 - sinPhi) * pow((1 - _e * sinPhi) / (1 + _e * sinPhi), _e), _n);
+		auto const sinChi = (w - 1) / (w + 1);
+		auto const cosChi = 2 * sqrt(w) / (w + 1);
+		auto const sinChi0 = sin(_x0);
+		auto const cosChi0 = cos(_x0);
+		auto const B = 1 + sinChi * sinChi0 + cosChi * cosChi0 * cos(sphereLongitudeFromOrigin);
+		auto const m = cos(phi) / sqrt(1 - _e * _e * sinPhi * sinPhi);
+
+		auto const scaleFactor = 2 * _scaleFactorAtNaturalOrigin * _r * _n * cosChi / (_a * m * B);
+		auto const convergence = atan2(sin(sphereLongitudeFromOrigin) * (sinChi + sinChi0), cosChi * cosChi0 + cos(sphereLongitudeFromOrigin) * (1 + sinChi * sinChi0));
+		return { scaleFactor, convergence };
+	}
+
 	auto ObliqueStereographic::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		auto const i = atan2(x - _falseEasting, _h + (y - _falseNorthing));

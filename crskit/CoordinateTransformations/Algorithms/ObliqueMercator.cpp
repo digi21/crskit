@@ -2,6 +2,7 @@
 using namespace CrsKit::Math;
 #include "../MathTransformBase.h"
 #include "MapProjectionBase.h"
+#include "HotineObliqueMercator.h"
 #include "ObliqueMercator.h"
 
 using namespace CrsKit::CoordinateSystems;
@@ -93,6 +94,11 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		// It took me a whole afternoon (a Sunday one) to pass test 5105_part_2 because of the atan being an atan2 (I found out by reading the book 
 		// Map Projections, A Working Manual, because in document G7-2 they consider it to be an atan.
 		lambda = _longitude0 - atan2((SPrime * cos(_gamma0) - VPrime * sin(_gamma0)), cos(_b * uPrime / _a)) / _b;
+	}
+
+	auto ObliqueMercator::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		return GetHotineObliqueMercatorPointScaleFactorAndConvergence(_semiMajorAxis, _e, _b, _a, _h, _gamma0, _longitude0, _rectifiedGridAngle, lambda, phi);
 	}
 #pragma endregion
 #pragma region IMathTransform members

@@ -1,5 +1,7 @@
 // Point scale factor k and meridian convergence gamma computed numerically (MapProjectionBase::GetNumericalPointScaleFactorAndConvergence)
-// for the conformal methods without a formula. Not part of the GIGS suite (no "Test5xxx" prefix).
+// for the conformal methods without a formula: Krovak (9819, 1041), Laborde Oblique Mercator (9813) and New Zealand Map
+// Grid (9811). Not part of the GIGS suite (no "Test5xxx" prefix). TestPointScaleFactorFormulas.cpp compares the other
+// formulas with the numerical computation.
 //
 //   1. Against the formulas of Transverse Mercator, Lambert Conformal Conic 1SP and 2SP and Mercator 1SP and 2SP, on the
 //      points of tests/data/PointScaleFactorReference.inc and on a grid for Mercator.
@@ -7,14 +9,16 @@
 //      meridian_convergence) for catalogue CRSs of methods without a formula.
 //   3. South- and west-orientated outputs give the k and gamma of the same projection with axes east and north.
 //   4. Points at and near the poles, and methods that are not conformal.
-//   5. Selected non-deprecated projected CRSs with supported methods and area-of-use bounds: every CRS without a formula and,
-//      by default, one in every 100 CRSs with a formula.
+//   5. Selected non-deprecated projected CRSs with supported methods and area-of-use bounds: every CRS of a method other than
+//      9807, 9801, 9802, 9804 and 9805 and, by default, the first CRS and one in every 100 of the following CRSs of each of
+//      Transverse Mercator, Lambert Conformal Conic 1SP and 2SP and Mercator 1SP and 2SP.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -162,7 +166,7 @@ TEST(NumericalPointScaleFactor, MatchesTheFormulas)
 
 // Catalogue CRSs of conformal methods without a formula against PROJ 9.8.1 (see the first lines of this file). PROJ computes
 // these factors with its own numerical derivatives: its scales along the meridian and the parallel differ by up to 3e-10.
-// 31300 BD72 / Belge Lambert 72 (9803) is not compared: the PROJ string of pyproj.Proj drops its rotation of 29.2985".
+// TestPointScaleFactorFormulas.cpp compares the methods with a formula with PROJ.
 TEST(NumericalPointScaleFactor, ConformalMethodsWithoutFormulaMatchProj)
 {
 	struct Case
@@ -174,32 +178,15 @@ TEST(NumericalPointScaleFactor, ConformalMethodsWithoutFormulaMatchProj)
 		double convergenceDegrees;
 	};
 	constexpr Case cases[] = {
-		{ 28992, 52.1, 5.4, 0.9999081439673918, 0.009757677481096247 },		// Amersfoort / RD New, 9809
-		{ 28992, 53.4, 7.2, 1.000117175721069, 1.443310970543195 },
-		{ 28992, 50.8, 3.4, 1.0001645757832798, -1.5552401393961215 },
-		{ 5041, 73.0, 44.0, 1.0161950526841192, 44.00000000001025 },			// WGS 84 / UPS North (E,N), 9810
-		{ 5041, 84.0, -120.0, 0.9967299950428984, -120.00000000000342 },
-		{ 5041, 89.99, 10.0, 0.9940000075234668, 9.999999999999995 },
-		{ 3032, -75.0, 120.0, 0.9896255444560033, -50.00000000001814 },		// WGS 84 / Australian Antarctic Polar Stereographic, 9829
-		{ 3032, -60.0, 40.0, 1.0425476980450783, 30.000000000010207 },
 		{ 5514, 49.5, 15.0, 0.999906225983386, -7.391005654724033 },			// S-JTSK / Krovak East North, 1041
 		{ 5514, 48.5, 21.0, 0.9999001646144686, -2.863116423813033 },
 		{ 5514, 50.5, 13.0, 0.9999006635186316, -8.924587871008335 },
-		{ 3078, 44.0, -86.0, 0.9996388877869022, 0.005313972128422647 },		// NAD83 / Michigan Oblique Mercator, 9812
-		{ 3078, 46.5, -88.0, 0.999698736291511, -1.4480809135287702 },
-		{ 2056, 46.9, 7.4, 1.0000004168658312, -0.02892699351534752 },		// CH1903+ / LV95, 9815
-		{ 2056, 47.6, 9.5, 1.0000673358105687, 1.5056752444168562 },
-		{ 2056, 46.0, 6.0, 1.000135076283685, -1.052119039644376 },
 		{ 27200, -41.0, 174.0, 0.9998876902920494, -0.6568369779966963 },		// NZGD49 / New Zealand Map Grid, 9811
 		{ 27200, -36.0, 175.0, 1.0000982600497035, -1.3157065193125475 },
 		{ 27200, -46.0, 168.0, 0.9998979700015778, 3.493844423759967 },
 		{ 8441, -19.0, 47.0, 0.9995439852161145, -0.18239250858074774 },		// Tananarive / Laborde Grid, 9813
 		{ 8441, -13.0, 49.0, 0.999535751153779, -0.6792766768643093 },
 		{ 8441, -25.0, 45.0, 0.9995825656675806, 0.49833520645921847 },
-		{ 2048, -30.0, 20.0, 1.0001148169752807, -0.5000386595702193 },		// Hartebeesthoek94 / Lo19, 9808
-		{ 2048, -25.0, 18.0, 1.0001258089075475, 0.4226541004969128 },
-		{ 6201, 44.5, -84.0, 0.9999806650811077, 0.2354691366530401 },		// NAD27 / Michigan Central, 1051
-		{ 9549, 45.5, 6.5, 1.0001919661462002, -0.2214777764779388 },			// LTF2004(C), 1102
 	};
 
 	MaximumDifferences maximum;
@@ -274,12 +261,12 @@ TEST(NumericalPointScaleFactor, Poles)
 	ASSERT_NE(nullptr, crs);
 	constexpr double minimumDistanceDegrees = Algorithms::MapProjections::MapProjectionBase::kMinimumDistanceToPoleRadians * kDegreesPerRadian;
 	for (auto const latitude : { 90.0, 90.0 - minimumDistanceDegrees / 2, 90.5, -90.0 })
-		EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*crs, 10.0, latitude), CoordinateOutsideDomainException) << latitude;
+		EXPECT_THROW((void)GetNumericalPointScaleFactorAndConvergence(*crs, 10.0, latitude), CoordinateOutsideDomainException) << latitude;
 
-	auto const nearPole = GetPointScaleFactorAndConvergence(*crs, 10.0, 89.999);
+	auto const nearPole = GetNumericalPointScaleFactorAndConvergence(*crs, 10.0, 89.999);
 	EXPECT_NEAR(0.994, nearPole.ScaleFactor, 1e-9);
 	EXPECT_NEAR(10.0 / kDegreesPerRadian, nearPole.ConvergenceRadians, 1e-9);
-	auto const atTwiceMinimumPoleDistance = GetPointScaleFactorAndConvergence(*crs, 10.0, 90.0 - 2 * minimumDistanceDegrees);
+	auto const atTwiceMinimumPoleDistance = GetNumericalPointScaleFactorAndConvergence(*crs, 10.0, 90.0 - 2 * minimumDistanceDegrees);
 	EXPECT_NEAR(0.994, atTwiceMinimumPoleDistance.ScaleFactor, 1e-9);
 
 	// Transverse Mercator near the north pole: the numerical computation matches the formula. Closer to the pole the rounding of
@@ -319,9 +306,9 @@ TEST(NumericalPointScaleFactor, NonConformalMethodsThrow)
 // Non-deprecated projected CRSs of the catalogue whose method is supported, on the centres of the 5 x 5 cells of the rectangle
 // of its area of use (the edges of World Mercator, 3395, are the antimeridian of its central meridian, where the image of
 // the parallel is cut) (SQliteProvider::GetCatalogueCrsAreaOfUseBoundingBoxes): no point fails the conformality check.
-// CoordinateOutsideDomainException is counted separately; other computation exceptions cause a test failure. For methods with a
-// formula, the test records and prints the maximum absolute differences from the numerical results, and prints the number of CRSs
-// and points.
+// CoordinateOutsideDomainException is counted separately; other computation exceptions cause a test failure. For each method with a
+// formula, the test records and prints the maximum absolute differences from the numerical results, which must not exceed
+// kFormulaTolerance, and prints the number of CRSs and points.
 TEST(NumericalPointScaleFactor, CatalogueSweep)
 {
 	auto const* epsgSqliteFilePath = std::getenv("DIGI21_EPSG_SQLITE");
@@ -329,12 +316,18 @@ TEST(NumericalPointScaleFactor, CatalogueSweep)
 	Epsg::SQliteProvider provider{ epsgSqliteFilePath };
 	auto const boxes = provider.GetCatalogueCrsAreaOfUseBoundingBoxes();
 
-	// Every CRS of a method without a formula and one in formulaCrsSamplingInterval of the others: building the projection on every
-	// call of GetPointScaleFactorAndConvergence makes the whole catalogue take about 100 s on Windows. The environment variable
-	// CRSKIT_FULL_SCALE_FACTOR_SWEEP selects every CRS.
+	// Methods whose GetPointScaleFactorAndConvergence uses a formula, compared with the numerical computation. 9824 (Transverse
+	// Mercator Zoned Grid System) also uses the Transverse Mercator formula but is not compared: its easting jumps at the zone
+	// boundaries, and the numerical computation fails there.
+	constexpr int formulaMethodCodes[] = { 9807, 9801, 9802, 9804, 9805, 9808, 1102, 9826, 1051, 9803, 9809, 9810, 9829, 9830, 9812, 9815 };
+	// Every eligible CRS of a method not in sampledMethodCodes; for each method in sampledMethodCodes, which have up to
+	// thousands of CRSs, its first CRS and one in formulaCrsSamplingInterval of the following ones: building the projection on every call of GetPointScaleFactorAndConvergence
+	// makes the whole catalogue take about 100 s on Windows. The environment variable CRSKIT_FULL_SCALE_FACTOR_SWEEP selects every CRS.
+	constexpr int sampledMethodCodes[] = { 9807, 9801, 9802, 9804, 9805 };
 	auto const formulaCrsSamplingInterval = std::getenv("CRSKIT_FULL_SCALE_FACTOR_SWEEP") ? 1 : 100;
-	auto crsCount = 0, numericalCrsCount = 0, pointCount = 0, outsideDomainCount = 0, formulaCrsIndex = 0;
-	MaximumDifferences formulaDifferences;
+	auto crsCount = 0, numericalCrsCount = 0, pointCount = 0, outsideDomainCount = 0;
+	std::map<int, int> candidateCrsIndexByMethodCode;
+	std::map<int, MaximumDifferences> formulaDifferencesByMethodCode;
 	for (auto const& row : provider.GetCatalogueCrss())
 	{
 		if (row.deprecated || 0 != compareNoCase(row.kind.c_str(), "projected"))
@@ -342,8 +335,8 @@ TEST(NumericalPointScaleFactor, CatalogueSweep)
 		auto const box = boxes.find(row.code);
 		if (box == boxes.end())
 			continue;
-		auto const hasFormula = 9807 == row.projectionConversionMethodCode || 9801 == row.projectionConversionMethodCode || 9802 == row.projectionConversionMethodCode || 9804 == row.projectionConversionMethodCode || 9805 == row.projectionConversionMethodCode;
-		if (hasFormula && 0 != formulaCrsIndex++ % formulaCrsSamplingInterval)
+		auto const hasFormula = std::ranges::contains(formulaMethodCodes, row.projectionConversionMethodCode);
+		if (std::ranges::contains(sampledMethodCodes, row.projectionConversionMethodCode) && 0 != candidateCrsIndexByMethodCode[row.projectionConversionMethodCode]++ % formulaCrsSamplingInterval)
 			continue;
 		std::shared_ptr<ProjectedCoordinateSystem> crs;
 		try
@@ -358,7 +351,7 @@ TEST(NumericalPointScaleFactor, CatalogueSweep)
 			continue;
 
 		++crsCount;
-		numericalCrsCount += hasFormula ? 0 : 1;
+		numericalCrsCount += hasFormula || 9824 == row.projectionConversionMethodCode ? 0 : 1;
 		auto const& areaOfUseBounds = box->second;
 		auto const adjustedEastBoundLongitudeDegrees = areaOfUseBounds.EastBoundLongitudeDegrees < areaOfUseBounds.WestBoundLongitudeDegrees ? areaOfUseBounds.EastBoundLongitudeDegrees + 360.0 : areaOfUseBounds.EastBoundLongitudeDegrees;
 		for (auto latitudeCellIndex = 0; latitudeCellIndex < 5; ++latitudeCellIndex)
@@ -371,7 +364,7 @@ TEST(NumericalPointScaleFactor, CatalogueSweep)
 				{
 					auto const result = GetPointScaleFactorAndConvergence(*crs, longitude, latitude);
 					if (hasFormula)
-						formulaDifferences.Update(GetNumericalPointScaleFactorAndConvergence(*crs, longitude, latitude), result);
+						formulaDifferencesByMethodCode[row.projectionConversionMethodCode].Update(GetNumericalPointScaleFactorAndConvergence(*crs, longitude, latitude), result);
 				}
 				catch (CoordinateOutsideDomainException const&)
 				{
@@ -383,14 +376,22 @@ TEST(NumericalPointScaleFactor, CatalogueSweep)
 				}
 			}
 	}
-	std::cout << "[ INFO ] catalogue sweep: " << crsCount << " CRSs (" << numericalCrsCount << " numerical), " << pointCount << " points, "
-		<< outsideDomainCount << " outside the domain; numerical - formula max |dk| = " << formulaDifferences.maximumAbsoluteScaleFactorDifference
-		<< ", max |dgamma| = " << formulaDifferences.maximumAbsoluteConvergenceDifferenceRadians << " rad\n";
-	EXPECT_GT(numericalCrsCount, 100);
+	std::cout << "[ INFO ] catalogue sweep: " << crsCount << " CRSs (" << numericalCrsCount << " of methods without a formula), " << pointCount << " points, "
+		<< outsideDomainCount << " outside the domain\n";
+	for (auto const methodCode : formulaMethodCodes)
+	{
+		auto const differences = formulaDifferencesByMethodCode.find(methodCode);
+		ASSERT_NE(formulaDifferencesByMethodCode.end(), differences) << methodCode;
+		std::cout << "[ INFO ] catalogue sweep, method " << methodCode << ": numerical - formula max |dk| = " << differences->second.maximumAbsoluteScaleFactorDifference
+			<< ", max |dgamma| = " << differences->second.maximumAbsoluteConvergenceDifferenceRadians << " rad\n";
+		EXPECT_LE(differences->second.maximumAbsoluteScaleFactorDifference, kFormulaTolerance) << methodCode;
+		EXPECT_LE(differences->second.maximumAbsoluteConvergenceDifferenceRadians, kFormulaTolerance) << methodCode;
+	}
+	EXPECT_GT(numericalCrsCount, 5);
 }
 
-// The conformal methods without a formula report SupportsPointScaleFactorAndConvergence: 9809, 9810, 9829, 9830, 9812, 9815,
-// 9813, 9811, 9819, 1041, 9808, 9824, 9826, 1102, 1051 and 9803.
+// The conformal methods other than 9807, 9801, 9802, 9804 and 9805 report SupportsPointScaleFactorAndConvergence: 9809, 9810,
+// 9829, 9830, 9812, 9815, 9813, 9811, 9819, 1041, 9808, 9824, 9826, 1102, 1051 and 9803.
 TEST(NumericalPointScaleFactor, ConformalMethodsAreSupported)
 {
 	for (auto const code : { 28992, 5041, 3032, 2985, 3078, 2056, 8441, 27200, 2065, 5514, 2048, 32600, 2218, 9549, 6201, 31300 })

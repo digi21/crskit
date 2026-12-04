@@ -397,10 +397,11 @@ TEST(CApiCatalog, ProjectionParametersErrors)
 	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_crs_get_projection_parameters(nullptr, &parameters));
 }
 
-// k and gamma of conformal methods without a formula through the C API: 28992 Amersfoort / RD New (9809), 2048
-// Hartebeesthoek94 / Lo19 (9808, south orientated) and 5514 S-JTSK / Krovak East North (1041), against PROJ 9.8.1 (see
-// tests/TestNumericalPointScaleFactor.cpp). At the pole of 5041 WGS 84 / UPS North the point fails.
-TEST(CApiCatalog, NumericalScaleFactorAndConvergence)
+// k and gamma of conformal methods added in ABI 1.1 through the C API: 28992 Amersfoort / RD New (9809, formula), 2048
+// Hartebeesthoek94 / Lo19 (9808, south orientated, formula) and 5514 S-JTSK / Krovak East North (1041, central differences),
+// against PROJ 9.8.1 (see tests/TestPointScaleFactorFormulas.cpp and tests/TestNumericalPointScaleFactor.cpp). For 5041 WGS 84
+// / UPS North, a latitude beyond the pole fails, and k at the pole is the scale factor at the natural origin.
+TEST(CApiCatalog, ScaleFactorAndConvergenceOfConformalMethodsAddedInAbi11)
 {
 	struct Case { int32_t code; double latitude; double longitude; double scaleFactor; double convergenceDegrees; };
 	for (auto const& c : { Case{ 28992, 53.4, 7.2, 1.000117175721069, 1.443310970543195 }, Case{ 5514, 48.5, 21.0, 0.9999001646144686, -2.863116423813033 },
@@ -419,13 +420,13 @@ TEST(CApiCatalog, NumericalScaleFactorAndConvergence)
 	}
 
 	auto const ups = CreateFromEpsg(5041);
-	double const points[]{ 90.0, 0.0, 89.999, 10.0 };
+	double const points[]{ 90.5, 0.0, 90.0, 10.0 };
 	double k[2]{}, gamma[2]{};
 	int32_t status[2]{};
 	ASSERT_EQ(CRSKIT_SOME_POINTS_FAILED, crskit_projection_get_point_scale_factor_and_convergence(ups.get(), points, k, gamma, 2, status));
 	EXPECT_EQ(CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, status[0]);
 	EXPECT_TRUE(std::isnan(k[0]));
 	EXPECT_EQ(CRSKIT_OK, status[1]);
-	EXPECT_NEAR(0.994, k[1], 1e-9);
-	EXPECT_NEAR(10.0, gamma[1], 1e-7);
+	EXPECT_NEAR(0.994, k[1], 1e-12);
+	EXPECT_NEAR(10.0, gamma[1], 1e-12);
 }

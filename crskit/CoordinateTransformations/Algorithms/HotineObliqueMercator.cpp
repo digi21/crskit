@@ -9,6 +9,34 @@ using namespace std;
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	auto GetHotineObliqueMercatorPointScaleFactorAndConvergence(double semiMajorAxis, double eccentricity, double constantB, double constantA,
+		double constantH, double initialLineAzimuthOnAposphere, double longitudeOfNaturalOrigin, double rectifiedGridAngle, double lambda, double phi) -> PointScaleFactorAndConvergence
+	{
+		// Derived from GN7-2, July 2026 revision, section 3.5.4.1, by differentiating its two steps. S = tan(chi') and
+		// T = 1 / cos(chi') give the latitude chi' on the aposphere, and U is the sine of the latitude on the oblique sphere.
+		// - Ellipsoid onto the unit aposphere, (phi, dLambda) -> (chi', B dLambda): it keeps the direction of the meridians and
+		//   scales the parallel by B cos(chi') / (a m), m = cos(phi) / sqrt(1 - e2 sin2(phi)).
+		// - Oblique Mercator of that sphere, (u, v) = (A / B) (oblique longitude, -oblique isometric latitude): scale
+		//   (A / B) / sqrt(1 - U^2); the image of the meridian has du proportional to cos(gammaO) cos(B dLambda) and dv to
+		//   -(cos(chi') sin(gammaO) + sin(chi') sin(B dLambda) cos(gammaO)).
+		// Then k = A / (a m T sqrt(1 - U^2)), the k = A cos(B u / A) sqrt(1 - e2 sin2(phi)) / (a cos(phi) cos(B dLambda)) of
+		// Snyder (1987), Map Projections - A Working Manual, chapter 9, without the division by cos(B dLambda), which is 0 inside
+		// the area of use of CRSs whose initial-line azimuth is near 90 degrees, such as EPSG:2056. The rotation by gammaC of (v, u) to (E, N) subtracts gammaC from gamma.
+		auto const sinPhi = sin(phi);
+		auto const t = tan(M_PI / 4 - phi / 2) / pow((1 - eccentricity * sinPhi) / (1 + eccentricity * sinPhi), eccentricity / 2);
+		auto const Q = constantH / pow(t, constantB);
+		auto const S = (Q - 1 / Q) / 2;
+		auto const T = (Q + 1 / Q) / 2;
+		auto const aposphereLongitudeFromOrigin = constantB * LongitudeFromOrigin(lambda, longitudeOfNaturalOrigin);
+		auto const V = sin(aposphereLongitudeFromOrigin);
+		auto const U = (-V * cos(initialLineAzimuthOnAposphere) + S * sin(initialLineAzimuthOnAposphere)) / T;
+		auto const m = cos(phi) / sqrt(1 - eccentricity * eccentricity * sinPhi * sinPhi);
+
+		auto const scaleFactor = constantA / (semiMajorAxis * m * T * sqrt((1 - U) * (1 + U)));
+		auto const convergence = atan2(sin(initialLineAzimuthOnAposphere) + S * V * cos(initialLineAzimuthOnAposphere), T * cos(initialLineAzimuthOnAposphere) * cos(aposphereLongitudeFromOrigin)) - rectifiedGridAngle;
+		return { scaleFactor, remainder(convergence, 2 * M_PI) };
+	}
+
 	HotineObliqueMercator::HotineObliqueMercator(std::shared_ptr<IProjection> const& parameters, bool inverse)
 		: MapProjectionBase{parameters, inverse}
 		, _semiMinorAxis{std::get<double>(parameters->GetParameter("semi_minor").GetValue())}
@@ -88,6 +116,11 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		+ sin(8 * X) * (4279 * pow(_e, 8) / 161280);
 
 		lambda = _longitude0 - atan2((SPrime * cos(_gamma0) - VPrime * sin(_gamma0)), cos(_b * uPrime / _a)) / _b;
+	}
+
+	auto HotineObliqueMercator::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		return GetHotineObliqueMercatorPointScaleFactorAndConvergence(_semiMajorAxis, _e, _b, _a, _h, _gamma0, _longitude0, _rectifiedGridAngle, lambda, phi);
 	}
 #pragma endregion
 

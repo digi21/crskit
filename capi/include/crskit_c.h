@@ -243,10 +243,12 @@ CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_converge
 /* Computes the point scale factor (dimensionless) and meridian convergence (degrees, measured clockwise from true north to
    grid north) at geographic points (latitude, longitude east of Greenwich). Returns CRSKIT_E_NOT_SUPPORTED when the
    projection does not implement point scale factor and meridian convergence. Methods 9807, 9801, 9802, 9804 and 9805 use
-   formulas; since ABI 1.1 the other conformal methods use central differences of the projection: there a point less than
-   2e-6 radians from a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, and a point where the scales along the meridian
-   and the parallel differ by more than 1e-8 times the scale along the meridian, or where their images are not orthogonal, fails with
-   CRSKIT_E_NOT_SUPPORTED. */
+   formulas. Since ABI 1.1, methods 9824, 9808, 1102, 9826, 1051, 9803, 9809, 9810, 9829, 9830, 9812 and 9815 also use
+   formulas (for 9810, 9829 and 9830 a latitude beyond a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN), and Krovak
+   (9819, 1041), Laborde Oblique Mercator (9813) and New Zealand Map Grid (9811) use central differences of the projection:
+   for these four methods a point less than 2e-6 radians from a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, and a
+   point where the scales along the meridian and the parallel differ by more than 1e-8 times the scale along the meridian, or
+   where their images are not orthogonal, fails with CRSKIT_E_NOT_SUPPORTED. */
 CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_convergence(const crskit_crs* projected, const double* latitude_longitude,
     double* scale_factors, double* convergences, size_t point_count, int32_t* point_status) CRSKIT_C_NOEXCEPT;
 

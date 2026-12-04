@@ -32,6 +32,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 		auto const a = Value(parameters, "semi_major");
 		auto const b = Value(parameters, "semi_minor");
+		_semiMajorAxis = a;
 		auto const f = (a - b) / a;
 		_e = sqrt(2 * f - f * f);
 
@@ -79,6 +80,23 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		auto const dLambda = LongitudeFromOrigin(lambda, _longitudeOfOrigin);
 		x = _falseEasting + rho * sin(dLambda);
 		y = _south ? _falseNorthing + rho * cos(dLambda) : _falseNorthing - rho * cos(dLambda);
+	}
+
+	auto PolarStereographic::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		if (!std::isfinite(lambda) || !std::isfinite(phi) || fabs(phi) > M_PI / 2)
+			throw CoordinateOutsideDomainException("The point has a non-finite coordinate or a latitude beyond a pole.");
+
+		// Snyder (1987), Map Projections - A Working Manual, chapter 21, polar aspect of the ellipsoidal stereographic:
+		// k = rho / (a m), m = cos(phi) / sqrt(1 - e2 sin2(phi)). tan(pi / 4 -+ phi / 2) / cos(phi) = 1 / (1 +- sin(phi)) removes
+		// the 0 / 0 at the pole. True north has the grid bearing -(lambda - lambdaO) on the north polar projection and
+		// lambda - lambdaO on the south one; gamma is minus that bearing.
+		auto const sinPhi = sin(phi);
+		auto const ratio = pow((1 + _e * sinPhi) / (1 - _e * sinPhi), _e / 2);
+		auto const tOverCosPhi = _south ? 1 / ((1 - sinPhi) * ratio) : ratio / (1 + sinPhi);
+		auto const scaleFactor = _k * tOverCosPhi * sqrt(1 - _e * _e * sinPhi * sinPhi) / _semiMajorAxis;
+		auto const dLambda = LongitudeFromOrigin(lambda, _longitudeOfOrigin);
+		return { scaleFactor, _south ? -dLambda : dLambda };
 	}
 
 	auto PolarStereographic::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void

@@ -48,6 +48,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		[[nodiscard]] auto GetGeo2ProjAxes() const -> Geo2ProjAxes override { return _c.west ? Geo2ProjAxes::WestingNorthing : Geo2ProjAxes::EastingNorthing; }
 		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.1 (variants in sections 3.4.1.3 to 3.4.1.6).
 		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
+		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 	};
 
 	// 9826: as LCC 1SP but with axes west and north, W = FE - r sin(theta).

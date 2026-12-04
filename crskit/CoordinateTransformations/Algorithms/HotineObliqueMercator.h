@@ -8,6 +8,13 @@
 
 namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 {
+	// k and gamma of Hotine Oblique Mercator variants A (9812) and B (9815), which differ only in the origin of u. The
+	// arguments are the constants of GN7-2, July 2026 revision, section 3.5.4.1: B, A (it contains kc), H, gammaO, lambdaO and
+	// gammaC. B and H are dimensionless, A has the length unit of semiMajorAxis, and gammaO, lambdaO, gammaC, lambda and
+	// phi are in radians.
+	[[nodiscard]] auto GetHotineObliqueMercatorPointScaleFactorAndConvergence(double semiMajorAxis, double eccentricity, double constantB, double constantA,
+		double constantH, double initialLineAzimuthOnAposphere, double longitudeOfNaturalOrigin, double rectifiedGridAngle, double lambda, double phi) -> PointScaleFactorAndConvergence;
+
 	// Hotine Oblique Mercator variant A (9812).
 	// Formulas: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.5.4.1.
 	class HotineObliqueMercator final
@@ -48,6 +55,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 #pragma region MapProjectionBase members
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 #pragma endregion
 #pragma region IMathTransform members
 		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Oblique Mercator group, Hotine Oblique Mercator).

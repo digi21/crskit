@@ -19,6 +19,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	private:
 		bool _south;
+		double _semiMajorAxis;
 		double _e;
 		double _longitudeOfOrigin;
 		double _falseEasting;
@@ -35,6 +36,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Stereographic, polar).
 		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
+		// Throws CoordinateOutsideDomainException for a non-finite point and for |phi| > pi / 2. At the pole of the projection,
+		// k is its limit and gamma is lambda - lambdaO for the north polar projection and -(lambda - lambdaO) for the south one.
+		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
