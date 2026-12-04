@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <cassert>
 #include <cstddef>
@@ -12,6 +12,7 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -189,6 +190,26 @@ namespace CrsKit::Epsg
 		int crsCode{};
 		double semiMajorAxisMetres{};
 		double eccentricitySquared{};
+	};
+
+	// A CRS of the catalogue. A code whose column is NULL is 0.
+	struct CatalogueCrs
+	{
+		int code{};
+		std::string kind;				// COORD_REF_SYS_KIND, such as "projected" or "geographic 2D"
+		bool deprecated{};
+		int baseCrsCode{};
+		int datumCode{};
+		int horizontalCrsCode{};		// compound CRS: CMPD_HORIZCRS_CODE
+		int coordinateSystemCode{};
+		int projectionConversionMethodCode{};				// projected CRS: COORD_OP_METHOD_CODE of its conversion
+	};
+
+	// An axis of a coordinate system: COORD_AXIS_ORIENTATION as stored ("east", "north"...) and the unit code, 0 when NULL.
+	struct CatalogueAxis
+	{
+		std::string orientation;
+		int unitCode{};
 	};
 
 	class SQliteProvider final : public IAuthorityProvider
@@ -375,6 +396,66 @@ namespace CrsKit::Epsg
 			}
 
 			return ellipsoids;
+		}
+
+		// Every CRS of the catalogue, deprecated ones included, sorted by code.
+		auto GetCatalogueCrss() -> std::vector<CatalogueCrs>
+		{
+			auto const sql = std::string{
+				"SELECT c.COORD_REF_SYS_CODE, c.COORD_REF_SYS_KIND, c.DEPRECATED, c.BASE_CRS_CODE, c.DATUM_CODE, c.CMPD_HORIZCRS_CODE, c.COORD_SYS_CODE, o.COORD_OP_METHOD_CODE "
+				"FROM epsg_coordinatereferencesystem c LEFT JOIN epsg_coordoperation o ON o.COORD_OP_CODE = c.PROJECTION_CONV_CODE "
+				"ORDER BY c.COORD_REF_SYS_CODE" };
+
+			std::vector<CatalogueCrs> crss;
+			Stmt const stmt{ _db.get(), sql };
+			while (stmt.Step())
+				crss.push_back({
+					.code = stmt.ReadField<0, int>(),
+					.kind = stmt.ReadField<1, std::string>(),
+					.deprecated = stmt.ReadField<2, bool>(),
+					.baseCrsCode = stmt.ReadField<3, std::optional<int>>().value_or(0),
+					.datumCode = stmt.ReadField<4, std::optional<int>>().value_or(0),
+					.horizontalCrsCode = stmt.ReadField<5, std::optional<int>>().value_or(0),
+					.coordinateSystemCode = stmt.ReadField<6, std::optional<int>>().value_or(0),
+					.projectionConversionMethodCode = stmt.ReadField<7, std::optional<int>>().value_or(0) });
+			return crss;
+		}
+
+		// The axes of every coordinate system, in axis order, by coordinate system code.
+		auto GetCatalogueAxes() -> std::unordered_map<int, std::vector<CatalogueAxis>>
+		{
+			std::unordered_map<int, std::vector<CatalogueAxis>> axes;
+			Stmt const stmt{ _db.get(), "SELECT COORD_SYS_CODE, COORD_AXIS_ORIENTATION, UOM_CODE FROM epsg_coordinateaxis ORDER BY COORD_SYS_CODE, COORD_AXIS_ORDER" };
+			while (stmt.Step())
+				axes[stmt.ReadField<0, int>()].push_back({ stmt.ReadField<1, std::string>(), stmt.ReadField<2, std::optional<int>>().value_or(0) });
+			return axes;
+		}
+
+		// Bounds of the extent of the usage with the lowest code of each CRS, the usage that GetAreaOfUseCodeForCrs reads, by
+		// CRS code. A CRS without usage, or whose extent lacks one of the four bounds, is not in the map.
+		auto GetCatalogueCrsAreaOfUseBoundingBoxes() -> std::unordered_map<int, Positioning::GeographicBoundingBox>
+		{
+			auto const sql = std::string{
+				"SELECT u.OBJECT_CODE, x.BBOX_SOUTH_BOUND_LAT, x.BBOX_NORTH_BOUND_LAT, x.BBOX_WEST_BOUND_LON, x.BBOX_EAST_BOUND_LON "
+				"FROM epsg_usage u JOIN epsg_extent x ON x.EXTENT_CODE = u.EXTENT_CODE "
+				"WHERE u.OBJECT_TABLE_NAME = 'epsg_coordinatereferencesystem' ORDER BY u.USAGE_CODE" };
+
+			std::unordered_map<int, Positioning::GeographicBoundingBox> boxes;
+			std::unordered_set<int> crsCodesWithSelectedUsage;
+			Stmt const stmt{ _db.get(), sql };
+			while (stmt.Step())
+			{
+				auto const code = stmt.ReadField<0, int>();
+				if (!crsCodesWithSelectedUsage.insert(code).second)
+					continue;
+				auto const south = stmt.ReadField<1, std::optional<double>>();
+				auto const north = stmt.ReadField<2, std::optional<double>>();
+				auto const west = stmt.ReadField<3, std::optional<double>>();
+				auto const east = stmt.ReadField<4, std::optional<double>>();
+				if (south && north && west && east)
+					boxes.emplace(code, Positioning::GeographicBoundingBox{ .SouthBoundLatitudeDegrees = *south, .NorthBoundLatitudeDegrees = *north, .WestBoundLongitudeDegrees = *west, .EastBoundLongitudeDegrees = *east });
+			}
+			return boxes;
 		}
 
 		auto GetAlias(int datumCode) -> std::string override
