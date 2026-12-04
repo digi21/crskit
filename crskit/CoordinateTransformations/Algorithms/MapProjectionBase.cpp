@@ -20,13 +20,18 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		return GetNumericalPointScaleFactorAndConvergence(lambda, phi);
 	}
 
-	auto MapProjectionBase::GetNumericalPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	auto MapProjectionBase::ThrowIfInvalidPointScaleFactorCoordinates(double lambda, double phi) -> void
 	{
 		if (!std::isfinite(lambda) || !std::isfinite(phi) || std::fabs(phi) > M_PI / 2)
 			throw CoordinateOutsideDomainException("The point has a non-finite coordinate or a latitude beyond a pole.");
+		if (M_PI / 2 - std::fabs(phi) < kMinimumDistanceToPoleRadians)
+			throw CoordinateOutsideDomainException(std::format("The point scale factor and the meridian convergence require an angular distance of at least {} radians from either pole.", kMinimumDistanceToPoleRadians));
+	}
+
+	auto MapProjectionBase::GetNumericalPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		auto const distanceToPole = M_PI / 2 - std::fabs(phi);
-		if (distanceToPole < kMinimumDistanceToPoleRadians)
-			throw CoordinateOutsideDomainException(std::format("The numerical method requires an angular distance of at least {} radians from either pole.", kMinimumDistanceToPoleRadians));
 
 		// The finite-difference samples reach phi ± 2 * latitudeStep, which stays within the poles. The longitude step grows as 1 / cos(phi) so
 		// that the projected parallel displacement remains larger than the coordinate rounding error in Geo2Proj near a pole.

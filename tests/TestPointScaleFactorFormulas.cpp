@@ -15,6 +15,8 @@
 #include <iostream>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -184,6 +186,65 @@ TEST(PointScaleFactorFormulas, PolarStereographicAtThePole)
 
 	EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*north, 10.0, 90.5), CoordinateOutsideDomainException);
 	EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*north, 10.0, std::nan("")), CoordinateOutsideDomainException);
+}
+
+// For the CRSs in this test, the scale-factor calculations throw CoordinateOutsideDomainException at either pole and at 1e-7
+// degrees from either pole, because these latitudes are within the excluded angular distance of 2e-6 radians
+// (kMinimumDistanceToPoleRadians). Any returned formula result must have a finite positive scale factor and finite convergence.
+// When the numerical method also returns a result, the test compares the scale factors and convergences within the tolerances below.
+TEST(PointScaleFactorFormulas, NearThePoles)
+{
+	// 9809: 2171; 9812: 3375; 9815: 2056; 9803: 31300; 9826: 2218; 9802: 2154; 9801: 27572; 9804: 3395.
+	for (auto const crsCode : { 2171, 3375, 2056, 31300, 2218, 2154, 27572, 3395 })
+	{
+		auto const crs = CreateCatalogueProjectedCrs(crsCode);
+		ASSERT_NE(nullptr, crs) << crsCode;
+		ASSERT_TRUE(SupportsPointScaleFactorAndConvergence(*crs)) << crsCode;
+		for (auto const longitude : { 0.0, 20.0 })
+			for (auto const pole : { 90.0, -90.0 })
+			{
+				EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*crs, longitude, pole), CoordinateOutsideDomainException) << crsCode << " " << pole;
+				EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*crs, longitude, pole - 1e-7 * (pole > 0 ? 1 : -1)), CoordinateOutsideDomainException) << crsCode << " " << pole << " - 1e-7";
+				EXPECT_THROW((void)GetPointScaleFactorAndConvergence(*crs, longitude, pole * 1.001), CoordinateOutsideDomainException) << crsCode << " beyond " << pole;
+
+				// The numerical computation throws at 1e-3 degrees from a pole (coordinate rounding in Geo2Proj), so the
+				// formulas are also compared with it at 1e-2 and 0.1 degrees.
+				for (auto const distanceDegrees : { 1e-3, 1e-2, 0.1 })
+				{
+					auto const latitude = pole - distanceDegrees * (pole > 0 ? 1 : -1);
+					std::optional<PointScaleFactorAndConvergence> numericalScaleFactorAndConvergence;
+					try
+					{
+						numericalScaleFactorAndConvergence = GetNumericalPointScaleFactorAndConvergence(*crs, longitude, latitude);
+					}
+					catch (OpenGisException const&)
+					{
+					}
+					std::optional<PointScaleFactorAndConvergence> formulaScaleFactorAndConvergence;
+					try
+					{
+						formulaScaleFactorAndConvergence = GetPointScaleFactorAndConvergence(*crs, longitude, latitude);
+					}
+					catch (OpenGisException const&)
+					{
+					}
+					if (formulaScaleFactorAndConvergence.has_value())
+					{
+						EXPECT_TRUE(std::isfinite(formulaScaleFactorAndConvergence->ScaleFactor) && formulaScaleFactorAndConvergence->ScaleFactor > 0.0 && std::isfinite(formulaScaleFactorAndConvergence->ConvergenceRadians)) << crsCode << " " << latitude;
+						if (numericalScaleFactorAndConvergence.has_value())
+						{
+							// Scale-factor tolerance: 1e-8 * max(1.0, numerical scale factor); convergence tolerance: 1e-8 radians.
+							EXPECT_NEAR(numericalScaleFactorAndConvergence->ScaleFactor, formulaScaleFactorAndConvergence->ScaleFactor, 1e-8 * std::max(1.0, numericalScaleFactorAndConvergence->ScaleFactor)) << crsCode << " " << longitude << " " << latitude;
+							EXPECT_NEAR(numericalScaleFactorAndConvergence->ConvergenceRadians, formulaScaleFactorAndConvergence->ConvergenceRadians, 1e-8) << crsCode << " " << longitude << " " << latitude;
+						}
+					}
+					else
+						EXPECT_FALSE(numericalScaleFactorAndConvergence.has_value()) << crsCode << " " << longitude << " " << latitude << ": the formula throws and the numerical computation does not";
+					std::cout << std::setprecision(10) << "[ INFO ] " << crsCode << " (" << latitude << ", " << longitude << "): formula "
+						<< (formulaScaleFactorAndConvergence ? std::to_string(formulaScaleFactorAndConvergence->ScaleFactor) : "throws") << ", numerical " << (numericalScaleFactorAndConvergence ? std::to_string(numericalScaleFactorAndConvergence->ScaleFactor) : "throws") << "\n";
+				}
+			}
+	}
 }
 
 // Hotine Oblique Mercator at the projection centre: k is the scale factor on the initial line kc and gamma is the azimuth of

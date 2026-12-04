@@ -20,7 +20,11 @@ namespace CrsKit::CoordinateSystems
 	// Point scale factor (dimensionless) and meridian convergence (radians, grid north clockwise from true north) of 'crs'
 	// at a point whose longitude is in degrees from Greenwich and whose latitude is in degrees from the equator, whatever
 	// the angular unit, the prime meridian or the axis order of the base geographic CRS. The projection is built on every
-	// call. Throws OperationNotSupportedException when SupportsPointScaleFactorAndConvergence(crs) is false.
+	// call. Throws OperationNotSupportedException when SupportsPointScaleFactorAndConvergence(crs) is false. Throws
+	// CoordinateOutsideDomainException when ScaleFactor or ConvergenceRadians is not finite, or ScaleFactor is not positive, and when longitudeDegrees or latitudeDegrees is not finite, or when the latitude is
+	// less than MapProjectionBase::kMinimumDistanceToPoleRadians (2e-6 rad) from a pole or beyond it, as the numerical
+	// computation does, except for Transverse Mercator (9807, 9808, 9824), whose formula is valid at the poles, and for the pole
+	// of projection of Polar Stereographic (9810, 9829, 9830), where ScaleFactor is the scale factor at the natural origin.
 	[[nodiscard]] _modeCrsKit auto GetPointScaleFactorAndConvergence(ProjectedCoordinateSystem const& crs, double longitudeDegrees, double latitudeDegrees) -> PointScaleFactorAndConvergence;
 
 	// The same point and result as GetPointScaleFactorAndConvergence, always computed with

@@ -92,6 +92,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		// - the stereographic projection of that sphere from chi0, whose scale is 2 k0 / B (Snyder 1987, Map Projections - A
 		//   Working Manual, chapter 21) and whose image of the meridian has the direction
 		//   (-sin(dL) (sin(chi) + sin(chi0)), cos(chi) cos(chi0) + cos(dL) (1 + sin(chi) sin(chi0))), from dx/dchi and dy/dchi.
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		auto const sinPhi = sin(phi);
 		auto const sphereLongitudeFromOrigin = _n * LongitudeFromOrigin(lambda, _l0);
 		auto const w = _c * pow((1 + sinPhi) / (1 - sinPhi) * pow((1 - _e * sinPhi) / (1 + _e * sinPhi), _e), _n);

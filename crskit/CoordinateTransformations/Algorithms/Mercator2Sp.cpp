@@ -41,9 +41,10 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		y = _falseNorthing + _semiMajorAxis * _k0 * log(tan(M_PI / 4 + phi / 2) * pow((1 - _e * sinPhi) / (1 + _e * sinPhi), (_e / 2)));
 	}
 
-	auto Mercator2Sp::GetPointScaleFactorAndConvergence(double, double phi) const -> PointScaleFactorAndConvergence
+	auto Mercator2Sp::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
 	{
 		// Same as Mercator 1SP with k0 computed from the standard parallel.
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		return { _k0 * sqrt(1.0 - _e2 * pow(sin(phi), 2.0)) / cos(phi), 0.0 };
 	}
 

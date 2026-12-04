@@ -22,6 +22,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		// Then k = A / (a m T sqrt(1 - U^2)), the k = A cos(B u / A) sqrt(1 - e2 sin2(phi)) / (a cos(phi) cos(B dLambda)) of
 		// Snyder (1987), Map Projections - A Working Manual, chapter 9, without the division by cos(B dLambda), which is 0 inside
 		// the area of use of CRSs whose initial-line azimuth is near 90 degrees, such as EPSG:2056. The rotation by gammaC of (v, u) to (E, N) subtracts gammaC from gamma.
+		MapProjectionBase::ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		auto const sinPhi = sin(phi);
 		auto const t = tan(M_PI / 4 - phi / 2) / pow((1 - eccentricity * sinPhi) / (1 + eccentricity * sinPhi), eccentricity / 2);
 		auto const Q = constantH / pow(t, constantB);

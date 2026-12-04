@@ -82,6 +82,12 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		static constexpr double kRelativeScaleDifferenceTolerance = 1e-8;
 		static constexpr double kAbsoluteMeridianParallelCosineTolerance = 1e-8;
 
+		// Throws CoordinateOutsideDomainException when lambda or phi is not finite, when |phi| > pi / 2 or when phi is less than
+		// kMinimumDistanceToPoleRadians from a pole. The formulas of GetPointScaleFactorAndConvergence call it, except those of
+		// Transverse Mercator and of the pole of projection of Polar Stereographic: near a pole the cancellation of
+		// (1 + sin(phi)) / (1 - sin(phi)) and of cos(phi) gives a finite but false k.
+		static auto ThrowIfInvalidPointScaleFactorCoordinates(double lambda, double phi) -> void;
+
 	protected:
 		// Newton on Geo2Proj from (lambda, phi): refines a reverse conversion given by a truncated series until the
 		// forward conversion reproduces (x, y) to 1e-9 m.

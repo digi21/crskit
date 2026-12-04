@@ -46,6 +46,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 		// Snyder (1987), Map Projections - A Working Manual, chapter 15: k = R n / (a m) and gamma = n * dLambda. R is the
 		// radius of Geo2Proj, which already contains the scale factor at the natural origin once.
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		auto const t = tan(M_PI / 4.0 - phi / 2.0) / pow((1.0 - _e * sin(phi)) / (1.0 + _e * sin(phi)), _e / 2.0);
 		auto const R = _semiMajorAxis * _f * pow(t, _n) * _scaleFactorAtNaturalOrigin;
 		auto const m = cos(phi) / sqrt(1.0 - _e * _e * pow(sin(phi), 2.0));

@@ -64,6 +64,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		// Radius, which contains the scale factor at the natural origin (1102, 9826) or the ellipsoid scaling factor K of
 		// Michigan (GN7-2, July 2026 revision, section 3.4.1.6). Belgium subtracts alpha from theta (section 3.4.1.5), and so
 		// from gamma. For the west-orientated variant, gamma refers to the easting and northing axes of GetGeo2ProjAxes.
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		return { Radius(phi) * _c.n / (_a * M(phi)), _c.n * LongitudeFromOrigin(lambda, _c.longitudeOfOrigin) - _c.alpha };
 	}
 

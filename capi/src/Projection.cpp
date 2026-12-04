@@ -174,6 +174,8 @@ extern "C"
 					auto const result = projection.GetPointScaleFactorAndConvergence(DEGREES_TO_RADIANS(longitude - handle.primeMeridianLongitudeDegrees), DEGREES_TO_RADIANS(latitude));
 					auto const convergenceDegrees = RADIANS_TO_DEGREES(result.ConvergenceRadians);
 					RequireFiniteResult(result.ScaleFactor, convergenceDegrees);
+					if (!(result.ScaleFactor > 0.0))
+						throw CoordinateOutsideDomainException{ "The point scale factor or the meridian convergence is not finite or the scale factor is not positive at this point." };
 					scale_factors[pointIndex] = result.ScaleFactor;
 					convergences[pointIndex] = convergenceDegrees;
 				},

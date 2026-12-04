@@ -244,11 +244,13 @@ CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_converge
    grid north) at geographic points (latitude, longitude east of Greenwich). Returns CRSKIT_E_NOT_SUPPORTED when the
    projection does not implement point scale factor and meridian convergence. Methods 9807, 9801, 9802, 9804 and 9805 use
    formulas. Since ABI 1.1, methods 9824, 9808, 1102, 9826, 1051, 9803, 9809, 9810, 9829, 9830, 9812 and 9815 also use
-   formulas (for 9810, 9829 and 9830 a latitude beyond a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN), and Krovak
-   (9819, 1041), Laborde Oblique Mercator (9813) and New Zealand Map Grid (9811) use central differences of the projection:
-   for these four methods a point less than 2e-6 radians from a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, and a
-   point where the scales along the meridian and the parallel differ by more than 1e-8 times the scale along the meridian, or
-   where their images are not orthogonal, fails with CRSKIT_E_NOT_SUPPORTED. */
+   formulas, and Krovak (9819, 1041), Laborde Oblique Mercator (9813) and New Zealand Map Grid (9811) use central
+   differences of the projection. A point whose scale factor or convergence is not finite, or whose scale factor is not
+   positive, fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN. A point less than 2e-6 radians from a pole, or a latitude
+   beyond a pole, also fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN for every method except 9807, 9808 and 9824 (Transverse Mercator, whose formula is
+   valid at the pole) and 9810, 9829 and 9830 (at the projection pole, the point scale factor equals the scale factor at the natural origin;
+   a latitude beyond a pole fails). For the central differences, a point where the scales along the meridian and the parallel differ by more than 1e-8 times the scale along
+   the meridian, or where their images are not orthogonal, fails with CRSKIT_E_NOT_SUPPORTED. */
 CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_convergence(const crskit_crs* projected, const double* latitude_longitude,
     double* scale_factors, double* convergences, size_t point_count, int32_t* point_status) CRSKIT_C_NOEXCEPT;
 

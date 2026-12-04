@@ -35,7 +35,11 @@ namespace CrsKit::CoordinateSystems
 		if (nullptr == projection || !projection->SupportsPointScaleFactorAndConvergence())
 			throw OperationNotSupportedException(std::format("The projection '{}' does not implement the point scale factor and the meridian convergence.", crs.GetProjection()->GetClassName()));
 
-		return projection->GetPointScaleFactorAndConvergence(DEGREES_TO_RADIANS(longitudeDegrees - GetPrimeMeridianLongitudeDegrees(crs)), DEGREES_TO_RADIANS(latitudeDegrees));
+		auto const result = projection->GetPointScaleFactorAndConvergence(DEGREES_TO_RADIANS(longitudeDegrees - GetPrimeMeridianLongitudeDegrees(crs)), DEGREES_TO_RADIANS(latitudeDegrees));
+		if (!std::isfinite(result.ScaleFactor) || !std::isfinite(result.ConvergenceRadians) || !(result.ScaleFactor > 0.0))
+			throw CoordinateOutsideDomainException("The point scale factor or the meridian convergence is not finite or the scale factor is not positive at this point.");
+
+		return result;
 	}
 
 	auto GetNumericalPointScaleFactorAndConvergence(ProjectedCoordinateSystem const& crs, double longitudeDegrees, double latitudeDegrees) -> PointScaleFactorAndConvergence

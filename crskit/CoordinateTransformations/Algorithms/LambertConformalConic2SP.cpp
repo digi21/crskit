@@ -52,6 +52,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	auto LambertConformalConic2SP::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
 	{
 		// Snyder (1987), Map Projections - A Working Manual, chapter 15: k = r n / (a m) and gamma = n * dLambda.
+		ThrowIfInvalidPointScaleFactorCoordinates(lambda, phi);
 		auto const t = tan(M_PI / 4.0 - phi / 2.0) / pow((1.0 - _e * sin(phi)) / (1.0 + _e * sin(phi)), _e / 2.0);
 		auto const r = _semiMajorAxis * _f * pow(t, _n);
 		auto const m = cos(phi) / sqrt(1.0 - _e * _e * pow(sin(phi), 2.0));
