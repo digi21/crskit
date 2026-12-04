@@ -64,18 +64,20 @@ namespace CrsKit::CoordinateSystems
 
 	auto CompoundCoordinateSystem::GetAxis(int dimension) const -> AxisInfo
 	{
-		if (dimension < 2)
+		auto const headDimension = _head->GetDimension();
+		if (dimension < headDimension)
 			return _head->GetAxis(dimension);
 
-		return _tail->GetAxis(dimension - 2);
+		return _tail->GetAxis(dimension - headDimension);
 	}
 
 	auto CompoundCoordinateSystem::GetUnits(int dimension) const -> AnyUnit
 	{
-		if (dimension < 2)
+		auto const headDimension = _head->GetDimension();
+		if (dimension < headDimension)
 			return _head->GetUnits(dimension);
 
-		return _tail->GetUnits(dimension - 2);
+		return _tail->GetUnits(dimension - headDimension);
 	}
 
 	auto CompoundCoordinateSystem::GetName() const -> std::string
