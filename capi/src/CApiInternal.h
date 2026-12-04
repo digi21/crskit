@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 #include "crskit_c.h"
@@ -88,6 +89,8 @@ namespace CrsKitC
 		std::mutex mutex;
 		bool initialized{};
 		std::shared_ptr<CrsKit::Epsg::SQliteProvider> provider;
+		// supports_point_scale_factor_and_convergence of crskit_catalog_list by projection method code, filled on the first use of each method.
+		std::unordered_map<int, bool> pointScaleFactorAndConvergenceSupportByMethodCode;
 	};
 
 	[[nodiscard]] auto GetLibraryState() -> LibraryState&;

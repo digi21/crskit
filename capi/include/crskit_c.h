@@ -10,19 +10,21 @@
      *required_size. When buffer_size < *required_size the function returns CRSKIT_E_BUFFER_TOO_SMALL and does not write to
      buffer. buffer may be NULL when buffer_size is 0.
    - Structures: every structure starts with struct_size, which the caller sets before the call. The minimum size of a
-     structure is its size in application binary interface (ABI) 1.0, sizeof(the structure) of this header; a struct_size
-     below it makes the function return CRSKIT_E_INVALID_ARGUMENT, without writing to the structure. A later minor version appends fields at the end
+     structure is its size in the application binary interface (ABI) version that introduced it, sizeof(the structure) of
+     this header: ABI 1.0, or 1.1 for crskit_catalog_entry. A struct_size below it makes the function return
+     CRSKIT_E_INVALID_ARGUMENT, without writing to the structure. A later minor version appends fields at the end
      of a structure and does not change or move the existing ones. A client compiled with a later header sets struct_size
      to its larger sizeof.
-       Output structures (crskit_crs_info, crskit_operation_info, crskit_transformation_info, crskit_ntv2_grid_info):
-     the function writes only the first min(struct_size, sizeof(the structure in the library)) bytes and then sets
-     struct_size to the number of bytes it wrote, so a client with a larger structure learns which of its fields were
-     filled; the bytes after them are not modified. In crskit_list_operations, the stride between items is
-     operations[0].struct_size as given by the caller; the function writes each item as above, sets the struct_size of each
-     item to the bytes it wrote there, and never writes beyond the stride of an item.
-       Input structures (crskit_projection_parameters, crskit_ntv2_limits): the function reads only the first
-     min(struct_size, sizeof(the structure in the library)) bytes and ignores the bytes after them. A field that a later
-     version adds and that lies beyond struct_size takes its default value, which that version documents.
+       Output structures (crskit_crs_info, crskit_operation_info, crskit_transformation_info, crskit_ntv2_grid_info,
+     crskit_catalog_entry, and crskit_projection_parameters in crskit_crs_get_projection_parameters): the function writes
+     only the first min(struct_size, sizeof(the structure in the library)) bytes and then sets struct_size to the number of
+     bytes it wrote, so a client with a larger structure learns which of its fields were filled; the bytes after them are not
+     modified. In crskit_list_operations and crskit_catalog_list, the stride between items is the struct_size of the first
+     item as given by the caller, a multiple of the alignment of the structure; the function writes each item as above,
+     sets the struct_size of each item to the bytes it wrote there, and never writes beyond the stride of an item.
+       Input structures (crskit_projection_parameters in crskit_crs_create_projected, crskit_ntv2_limits): the function
+     reads only the first min(struct_size, sizeof(the structure in the library)) bytes and ignores the bytes after them. A
+     field that a later version adds and that lies beyond struct_size takes its default value, which that version documents.
    - Handles: on CRSKIT_OK, each *_create* function assigns a caller-owned handle to its output parameter. Release the
      handle with the matching *_release function, which accepts NULL.
    - Batches: the coordinate functions process every point. A point that fails receives NaN in its output coordinates and,
@@ -32,7 +34,7 @@
      the point with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN.
    - Threads: the coordinate functions (crskit_projection_*, crskit_geodetic_to_geocentric, crskit_geocentric_to_geodetic,
      crskit_transformation_transform, crskit_ntv2_grid_apply, crskit_geodesic_*) and the functions that only read a handle
-     (crskit_*_get_info, crskit_crs_get_name) take no lock and can run at the same time on the same handle from several
+     (crskit_*_get_info, crskit_crs_get_name, crskit_crs_get_projection_parameters) take no lock and can run at the same time on the same handle from several
      threads. Each thread provides separate storage for outputs. Coordinate calls also use separate point_status arrays when
      point_status is not NULL. The library mutex serialises handle creation, non-NULL handle release, WKT generation, CRS
      equivalence checks, initialisation and EPSG database queries. A handle must not be released while another call uses it. */
@@ -64,7 +66,7 @@ extern "C" {
 #endif
 
 #define CRSKIT_C_ABI_VERSION_MAJOR 1
-#define CRSKIT_C_ABI_VERSION_MINOR 0
+#define CRSKIT_C_ABI_VERSION_MINOR 1
 
 /* ---- Status codes ---------------------------------------------------------------------------------------------------- */
 typedef int32_t crskit_status;
@@ -84,7 +86,7 @@ typedef int32_t crskit_status;
 #define CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN   -16   /* CoordinateOutsideDomainException, non-finite coordinate */
 #define CRSKIT_E_GRID_FILE_NOT_FOUND         -17   /* GridFileNotFoundException */
 #define CRSKIT_E_UNSUPPORTED_FORMAT          -18   /* UnsupportedFormatException, malformed NTv2 header */
-#define CRSKIT_E_NOT_SUPPORTED               -19   /* OperationNotSupportedException (k and gamma), unsupported projection */
+#define CRSKIT_E_NOT_SUPPORTED               -19   /* OperationNotSupportedException (point scale factor and meridian convergence), unsupported projection */
 #define CRSKIT_E_LIMIT_EXCEEDED              -20   /* NTv2 grid above crskit_ntv2_limits */
 #define CRSKIT_E_INTERNAL                    -99   /* any other exception */
 
@@ -102,7 +104,8 @@ CRSKIT_C_API crskit_status crskit_get_library_version(char* buffer, size_t buffe
    grid_directory_path is NULL, grid files are looked up in the directory containing the EPSG database). When the
    environment variable DIGI21_EPSG_SQLITE is set and not empty, its value replaces epsg_database_path, which may then be
    NULL. Call once, before the functions that use the database: crskit_get_epsg_version, crskit_crs_*,
-   crskit_find_geographic_crs_by_ellipsoid, crskit_list_operations, crskit_operation_* and crskit_transformation_create.
+   crskit_find_geographic_crs_by_ellipsoid, crskit_catalog_*, crskit_list_operations, crskit_operation_* and
+   crskit_transformation_create.
    Those functions return CRSKIT_E_NOT_INITIALIZED before a successful call. A call after a successful one returns
    CRSKIT_E_ALREADY_INITIALIZED; a failed call can be repeated. */
 CRSKIT_C_API crskit_status crskit_initialize(const char* epsg_database_path, const char* grid_directory_path) CRSKIT_C_NOEXCEPT;
@@ -137,16 +140,20 @@ typedef struct crskit_crs_info {
 #define CRSKIT_METHOD_LCC_1SP              9801
 #define CRSKIT_METHOD_LCC_2SP              9802
 #define CRSKIT_METHOD_MERCATOR_1SP         9804
+#define CRSKIT_METHOD_POLAR_STEREOGRAPHIC_A  9810   /* crskit_crs_get_projection_parameters only */
+#define CRSKIT_METHOD_POLAR_STEREOGRAPHIC_B  9829   /* crskit_crs_get_projection_parameters only */
 
-/* Angles in degrees; longitudes from the prime meridian of the base geographic CRS. */
+/* Angles in degrees; longitudes from the prime meridian of the base geographic CRS. The numbers in the field comments are EPSG parameter codes; each field comment lists the projection methods (EPSG method codes) that use the field.
+   crskit_crs_create_projected accepts 9807, 9801, 9802 and 9804. */
 typedef struct crskit_projection_parameters {
     uint32_t struct_size;
     int32_t  method_epsg_code;            /* CRSKIT_METHOD_* */
-    double   latitude_of_origin;          /* 9807, 9801 and 9804: 8801; 9802: latitude of false origin, 8821 */
-    double   central_meridian;            /* 8802; 9802: longitude of false origin, 8822 */
-    double   standard_parallel_1;         /* 9802 only: 8823 */
+    double   latitude_of_origin;          /* 9807, 9801, 9804 and 9810: 8801; 9802: latitude of false origin, 8821;
+                                             9829: 90 or -90, the pole on the side of the standard parallel (EPSG Guidance Note 7-2, section 3.6.1.2) */
+    double   central_meridian;            /* 8802; 9802: longitude of false origin, 8822; 9829: longitude of origin, 8833 */
+    double   standard_parallel_1;         /* 9802: 8823; 9829: latitude of standard parallel, 8832 */
     double   standard_parallel_2;         /* 9802 only: 8824 */
-    double   scale_factor;                /* 8805; ignored by 9802 */
+    double   scale_factor;                /* 8805; ignored by 9802; 9829: point scale factor at the pole computed from 8832 (EPSG Guidance Note 7-2, section 3.6.1.2) */
     double   false_easting;               /* 8806; 9802: 8826 */
     double   false_northing;              /* 8807; 9802: 8827 */
 } crskit_projection_parameters;
@@ -180,6 +187,13 @@ CRSKIT_C_API crskit_status crskit_crs_get_name(const crskit_crs* crs, char* buff
 CRSKIT_C_API crskit_status crskit_crs_get_wkt(const crskit_crs* crs, int32_t wkt_version, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
 /* CrsKit::CoordinateSystems::AreEquivalent: same datum, prime meridian, projection, parameters and units. *equivalent: 1 or 0. */
 CRSKIT_C_API crskit_status crskit_crs_are_equivalent(const crskit_crs* first_crs, const crskit_crs* second_crs, int32_t* equivalent) CRSKIT_C_NOEXCEPT;
+/* ABI 1.1. Method and parameters of the map projection of a projected CRS when the method is Transverse Mercator (9807),
+   Lambert Conic Conformal 1SP (9801) or 2SP (9802), Mercator variant A (9804) or Polar Stereographic variant A (9810) or
+   B (9829); CRSKIT_E_NOT_SUPPORTED for any other method and CRSKIT_E_INVALID_ARGUMENT when the CRS is not projected.
+   parameters is an output structure; lengths in metres; the fields that the method does not use are 0. The values of a CRS
+   created from its EPSG code are converted from the units of the database: an angle can differ from its decimal value by
+   about 1e-13 degrees (-2.9999999999999973 for -3). */
+CRSKIT_C_API crskit_status crskit_crs_get_projection_parameters(const crskit_crs* projected, crskit_projection_parameters* parameters) CRSKIT_C_NOEXCEPT;
 CRSKIT_C_API void crskit_crs_release(crskit_crs* crs) CRSKIT_C_NOEXCEPT;
 
 /* EPSG codes of the non-deprecated geographic 2D CRSs whose ellipsoid satisfies |a - semi_major_axis| <=
@@ -187,6 +201,33 @@ CRSKIT_C_API void crskit_crs_release(crskit_crs* crs) CRSKIT_C_NOEXCEPT;
    code. Writes min(count, capacity) codes; *count receives the total. epsg_codes may be NULL when capacity is 0. */
 CRSKIT_C_API crskit_status crskit_find_geographic_crs_by_ellipsoid(double semi_major_axis, double eccentricity_squared,
     double semi_major_axis_tolerance_metres, double eccentricity_squared_tolerance, int32_t* epsg_codes, size_t capacity, size_t* count) CRSKIT_C_NOEXCEPT;
+
+/* ---- EPSG catalogue (ABI 1.1) ------------------------------------------------------------------------------------------- */
+typedef struct crskit_catalog_entry {
+    uint32_t struct_size;                 /* output: see Structures; at least sizeof(crskit_catalog_entry) of ABI 1.1 */
+    int32_t  epsg_code;
+    int32_t  kind;                        /* CRSKIT_CRS_KIND_* */
+    int32_t  geographic_epsg_code;        /* geographic 2D CRS of the same datum, as geographic_epsg_code of crskit_crs_info;
+                                             0 when there is none */
+    int32_t  method_epsg_code;            /* projected CRS: EPSG code of the projection method; 0 otherwise */
+    int32_t  is_deprecated;
+    int32_t  has_two_axes_in_metres;      /* projected CRS: 1 when the coordinate system has 2 axes, both in metres */
+    int32_t  axes_are_east_north;         /* projected CRS: 1 when the coordinate system has 2 axes, east and north in that order */
+    int32_t  supports_point_scale_factor_and_convergence; /* projected CRS: 1 when crskit_projection_get_point_scale_factor_and_convergence
+                                             computes the point scale factor and meridian convergence for the method, with a formula or numerically */
+    double   south_latitude, north_latitude, west_longitude, east_longitude;  /* degrees, extent of the usage of the CRS with
+                                             the lowest EPSG usage code; NaN when the CRS has no usage or a bound is missing */
+} crskit_catalog_entry;
+
+/* Every CRS of the kind in the EPSG database, deprecated ones included, sorted by code. kind: CRSKIT_CRS_KIND_GEOGRAPHIC_2D
+   ... CRSKIT_CRS_KIND_COMPOUND. Writes min(count, capacity) entries; *count receives the total. entries may be NULL when
+   capacity is 0; otherwise entries[0].struct_size gives the stride between entries; see Structures. */
+CRSKIT_C_API crskit_status crskit_catalog_list(int32_t kind, crskit_catalog_entry* entries, size_t capacity, size_t* count) CRSKIT_C_NOEXCEPT;
+/* Name of the CRS in the EPSG database; CRSKIT_E_AUTHORITY_CODE_NOT_FOUND when the database has no CRS with that code. */
+CRSKIT_C_API crskit_status crskit_catalog_get_name(int32_t epsg_code, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
+/* Description of the extent of the usage of the CRS with the lowest EPSG usage code; empty when the CRS has no usage;
+   CRSKIT_E_AUTHORITY_CODE_NOT_FOUND when the database has no CRS with that code. */
+CRSKIT_C_API crskit_status crskit_catalog_get_area_of_use(int32_t epsg_code, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
 
 /* ---- Map projection of a projected CRS ------------------------------------------------------------------------------------
    Fixed axis order: (latitude, longitude) in degrees, longitude east of Greenwich, and (easting, northing) in metres, whatever
@@ -201,7 +242,11 @@ CRSKIT_C_API crskit_status crskit_projection_inverse(const crskit_crs* projected
 CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_convergence_support(const crskit_crs* projected, int32_t* supported) CRSKIT_C_NOEXCEPT;
 /* Computes the point scale factor (dimensionless) and meridian convergence (degrees, measured clockwise from true north to
    grid north) at geographic points (latitude, longitude east of Greenwich). Returns CRSKIT_E_NOT_SUPPORTED when the
-   projection does not implement point scale factor and meridian convergence. */
+   projection does not implement point scale factor and meridian convergence. Methods 9807, 9801, 9802, 9804 and 9805 use
+   formulas; since ABI 1.1 the other conformal methods use central differences of the projection: there a point less than
+   2e-6 radians from a pole fails with CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN, and a point where the scales along the meridian
+   and the parallel differ by more than 1e-8 times the scale along the meridian, or where their images are not orthogonal, fails with
+   CRSKIT_E_NOT_SUPPORTED. */
 CRSKIT_C_API crskit_status crskit_projection_get_point_scale_factor_and_convergence(const crskit_crs* projected, const double* latitude_longitude,
     double* scale_factors, double* convergences, size_t point_count, int32_t* point_status) CRSKIT_C_NOEXCEPT;
 

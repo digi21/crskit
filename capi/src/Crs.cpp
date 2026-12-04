@@ -9,6 +9,11 @@
 #include "Mathematics/Angles.h"
 #include "ExtensionManager.h"
 #include "CoordinateTransformations/Algorithms/Geographic2D2Geocentric.h"
+#include "CoordinateTransformations/Algorithms/TransverseMercator.h"
+#include "CoordinateTransformations/Algorithms/LambertConformalConic1SP.h"
+#include "CoordinateTransformations/Algorithms/LambertConformalConic2SP.h"
+#include "CoordinateTransformations/Algorithms/Mercator1Sp.h"
+#include "CoordinateTransformations/Algorithms/PolarStereographic.h"
 
 using namespace CrsKit;
 using namespace CrsKit::CoordinateSystems;
@@ -160,6 +165,45 @@ namespace
 	{
 		if (!std::isfinite(value))
 			ThrowInvalidArgument(std::format("{} is not finite.", name));
+	}
+
+	// Polar Stereographic: variant A when the latitude of origin is a pole and the projection has a scale factor; otherwise
+	// variant B, whose point scale factor at the pole is computed from the standard parallel as described in EPSG Guidance Note 7-2, section 3.6.1.2. The same choice and
+	// pole test as the PolarStereographic class.
+	auto GetPolarStereographicParameters(IProjection const& projection, crskit_projection_parameters& result) -> void
+	{
+		auto const GetProjectionParameterValue = [&](char const* name) { return std::get<double>(projection.GetParameter(name).GetValue()); };
+		auto const latitudeDegrees = GetProjectionParameterValue("latitude_of_origin");
+		auto const latitude = Math::DEGREES_TO_RADIANS(latitudeDegrees);
+		auto const isPole = std::fabs(std::fabs(latitude) - std::numbers::pi / 2) < 1e-10;
+		auto const hasScaleFactor = std::ranges::any_of(projection.GetParameters(), [](auto const& p) { return ParameterNamesMatch(p.GetName(), "scale_factor"); });
+		result.central_meridian = GetProjectionParameterValue("central_meridian");
+		result.false_easting = GetProjectionParameterValue("false_easting");
+		result.false_northing = GetProjectionParameterValue("false_northing");
+		if (isPole && hasScaleFactor)
+		{
+			result.method_epsg_code = CRSKIT_METHOD_POLAR_STEREOGRAPHIC_A;
+			result.latitude_of_origin = latitudeDegrees;
+			result.scale_factor = GetProjectionParameterValue("scale_factor");
+			return;
+		}
+
+		result.method_epsg_code = CRSKIT_METHOD_POLAR_STEREOGRAPHIC_B;
+		result.latitude_of_origin = latitude < 0 ? -90.0 : 90.0;
+		result.standard_parallel_1 = latitudeDegrees;
+		if (isPole)
+		{
+			result.scale_factor = 1.0;
+			return;
+		}
+		auto const a = GetProjectionParameterValue("semi_major");
+		auto const b = GetProjectionParameterValue("semi_minor");
+		auto const e = std::sqrt((a - b) * (a + b)) / a;
+		auto const sinLatitude = std::sin(latitude);
+		auto const ratio = std::pow((1 + e * sinLatitude) / (1 - e * sinLatitude), e / 2);
+		auto const tF = latitude < 0 ? std::tan(std::numbers::pi / 4 + latitude / 2) / ratio : std::tan(std::numbers::pi / 4 - latitude / 2) * ratio;
+		auto const mF = std::cos(latitude) / std::sqrt(1 - e * e * sinLatitude * sinLatitude);
+		result.scale_factor = mF * std::sqrt(std::pow(1 + e, 1 + e) * std::pow(1 - e, 1 - e)) / (2 * tF);
 	}
 }
 
@@ -407,6 +451,52 @@ extern "C"
 			RequireNotNull(second_crs, "second_crs");
 			RequireNotNull(equivalent, "equivalent");
 			*equivalent = AreEquivalent(first_crs->crs, second_crs->crs) ? 1 : 0;
+			return CRSKIT_OK;
+		});
+	}
+
+	CRSKIT_C_API crskit_status crskit_crs_get_projection_parameters(const crskit_crs* projected, crskit_projection_parameters* parameters) noexcept
+	{
+		return InvokeAndConvertExceptionsToStatus([&]
+		{
+			RequireNotNull(projected, "projected");
+			RequireStructSize(parameters, "parameters");
+			auto const* crs = dynamic_cast<ProjectedCoordinateSystem const*>(projected->crs.get());
+			if (nullptr == crs)
+				ThrowInvalidArgument("projected is not a projected CRS.");
+
+			auto const* projection = projected->projection.get();
+			auto const& values = *crs->GetProjection();
+			auto const GetProjectionParameterValue = [&](char const* name) { return std::get<double>(values.GetParameter(name).GetValue()); };
+			crskit_projection_parameters result{};
+			if (nullptr != dynamic_cast<PolarStereographic const*>(projection) && nullptr == dynamic_cast<PolarStereographicVariantC const*>(projection))
+				GetPolarStereographicParameters(values, result);
+			else
+			{
+				if (nullptr != dynamic_cast<TransverseMercator const*>(projection))
+					result.method_epsg_code = CRSKIT_METHOD_TRANSVERSE_MERCATOR;
+				else if (nullptr != dynamic_cast<LambertConformalConic1SP const*>(projection))
+					result.method_epsg_code = CRSKIT_METHOD_LCC_1SP;
+				else if (nullptr != dynamic_cast<LambertConformalConic2SP const*>(projection))
+					result.method_epsg_code = CRSKIT_METHOD_LCC_2SP;
+				else if (nullptr != dynamic_cast<Mercator1Sp const*>(projection))
+					result.method_epsg_code = CRSKIT_METHOD_MERCATOR_1SP;
+				else
+					throw ApiError{ CRSKIT_E_NOT_SUPPORTED, std::format("The projection '{}' of '{}' is not one of the methods of crskit_crs_get_projection_parameters.", values.GetClassName(), crs->GetName()) };
+
+				result.latitude_of_origin = GetProjectionParameterValue("latitude_of_origin");
+				result.central_meridian = GetProjectionParameterValue("central_meridian");
+				if (CRSKIT_METHOD_LCC_2SP == result.method_epsg_code)
+				{
+					result.standard_parallel_1 = GetProjectionParameterValue("standard_parallel1");
+					result.standard_parallel_2 = GetProjectionParameterValue("standard_parallel2");
+				}
+				else
+					result.scale_factor = GetProjectionParameterValue("scale_factor");
+				result.false_easting = GetProjectionParameterValue("false_easting");
+				result.false_northing = GetProjectionParameterValue("false_northing");
+			}
+			WriteOutputStructure(parameters, result, "parameters");
 			return CRSKIT_OK;
 		});
 	}

@@ -15,9 +15,9 @@ extern "C"
 	crskit_status crskit_c_tests_geodesic_inverse_from_c(double* distance);
 }
 
-TEST(CApiLibrary, AbiVersionIsOnePointZero)
+TEST(CApiLibrary, AbiVersionIsOnePointOne)
 {
-	EXPECT_EQ(0x00010000u, crskit_abi_version());
+	EXPECT_EQ(0x00010001u, crskit_abi_version());
 	EXPECT_EQ((static_cast<uint32_t>(CRSKIT_C_ABI_VERSION_MAJOR) << 16) | CRSKIT_C_ABI_VERSION_MINOR, crskit_abi_version());
 }
 
