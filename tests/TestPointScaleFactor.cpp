@@ -408,8 +408,8 @@ TEST(PointScaleFactor, ParisPrimeMeridianAndGradsOfEpsg27572)
 // OperationNotSupportedException, which is also an OpenGisException.
 TEST(PointScaleFactor, UnsupportedProjectionThrows)
 {
-	// EPSG 3857 WGS 84 / Pseudo-Mercator, 3035 ETRS89 / LAEA Europe, 5514 S-JTSK / Krovak East North.
-	for (auto const code : { 3857, 3035, 5514 })
+	// EPSG 3857 WGS 84 / Pseudo-Mercator, 3035 ETRS89 / LAEA Europe, 2314 Trinidad 1903 / Trinidad Grid (ftCla) (Cassini-Soldner).
+	for (auto const code : { 3857, 3035, 2314 })
 	{
 		auto const crs = CreateCatalogueProjectedCrs(code);
 		ASSERT_NE(nullptr, crs) << code;

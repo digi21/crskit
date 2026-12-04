@@ -25,6 +25,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 #pragma region MapProjectionBase members
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		[[nodiscard]] auto GetGeo2ProjAxes() const -> Geo2ProjAxes override { return Geo2ProjAxes::WestingSouthing; }
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Transverse Mercator, including the south oriented version).
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 #pragma endregion
 #pragma region IMathTransform members
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;

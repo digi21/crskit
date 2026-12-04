@@ -13,9 +13,80 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	{
 	}
 
-	auto MapProjectionBase::GetPointScaleFactorAndConvergence(double, double) const -> PointScaleFactorAndConvergence
+	auto MapProjectionBase::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
 	{
-		throw OperationNotSupportedException("This projection does not implement the point scale factor and the meridian convergence.");
+		if (!IsConformal())
+			throw OperationNotSupportedException("This projection does not implement the point scale factor and the meridian convergence.");
+		return GetNumericalPointScaleFactorAndConvergence(lambda, phi);
+	}
+
+	auto MapProjectionBase::GetNumericalPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		if (!std::isfinite(lambda) || !std::isfinite(phi) || std::fabs(phi) > M_PI / 2)
+			throw CoordinateOutsideDomainException("The point has a non-finite coordinate or a latitude beyond a pole.");
+		auto const distanceToPole = M_PI / 2 - std::fabs(phi);
+		if (distanceToPole < kMinimumDistanceToPoleRadians)
+			throw CoordinateOutsideDomainException(std::format("The numerical method requires an angular distance of at least {} radians from either pole.", kMinimumDistanceToPoleRadians));
+
+		// The finite-difference samples reach phi ± 2 * latitudeStep, which stays within the poles. The longitude step grows as 1 / cos(phi) so
+		// that the projected parallel displacement remains larger than the coordinate rounding error in Geo2Proj near a pole.
+		constexpr double step = 1e-4;					// radians
+		constexpr double maximumLongitudeStep = 1e-3;	// radians
+		auto const latitudeStep = std::min(step, distanceToPole / 2);
+		auto const cosPhi = std::cos(phi);
+		auto const longitudeStep = std::min(step / cosPhi, maximumLongitudeStep);
+
+		auto const axes = GetGeo2ProjAxes();
+		auto const project = [&](double pointLambda, double pointPhi, double& easting, double& northing)
+		{
+			double x, y;
+			Geo2Proj(pointLambda, pointPhi, x, y);
+			switch (axes)
+			{
+			case Geo2ProjAxes::EastingNorthing: easting = x; northing = y; break;
+			case Geo2ProjAxes::WestingNorthing: easting = -x; northing = y; break;
+			case Geo2ProjAxes::WestingSouthing: easting = -x; northing = -y; break;
+			case Geo2ProjAxes::SouthingWesting: easting = -y; northing = -x; break;
+			}
+		};
+		// (8 (f(+h) - f(-h)) - (f(+2h) - f(-2h))) / (12 h), for easting and northing.
+		auto const differentiate = [&](double lambdaStep, double phiStep, double h, double& eastingDerivative, double& northingDerivative)
+		{
+			constexpr double multiples[4] = { 1.0, -1.0, 2.0, -2.0 };
+			double eastingSamples[4], northingSamples[4];
+			for (auto sampleIndex = 0; sampleIndex < 4; ++sampleIndex)
+				project(lambda + multiples[sampleIndex] * lambdaStep, phi + multiples[sampleIndex] * phiStep, eastingSamples[sampleIndex], northingSamples[sampleIndex]);
+			eastingDerivative = (8 * (eastingSamples[0] - eastingSamples[1]) - (eastingSamples[2] - eastingSamples[3])) / (12 * h);
+			northingDerivative = (8 * (northingSamples[0] - northingSamples[1]) - (northingSamples[2] - northingSamples[3])) / (12 * h);
+		};
+
+		double eastingPerLatitude, northingPerLatitude, eastingPerLongitude, northingPerLongitude;
+		differentiate(0.0, latitudeStep, latitudeStep, eastingPerLatitude, northingPerLatitude);
+		differentiate(longitudeStep, 0.0, longitudeStep, eastingPerLongitude, northingPerLongitude);
+
+		auto const a = std::get<double>(_parameters->GetParameter("semi_major").GetValue());
+		auto const b = std::get<double>(_parameters->GetParameter("semi_minor").GetValue());
+		auto const e2 = (a - b) * (a + b) / (a * a);
+		auto const sinPhi = std::sin(phi);
+		auto const w = std::sqrt(1 - e2 * sinPhi * sinPhi);
+		auto const meridianRadius = a * (1 - e2) / (w * w * w);
+		auto const primeVerticalRadius = a / w;
+
+		auto const meridianImageLength = std::hypot(eastingPerLatitude, northingPerLatitude);
+		auto const parallelImageLength = std::hypot(eastingPerLongitude, northingPerLongitude);
+		auto const meridianScale = meridianImageLength / meridianRadius;
+		auto const parallelScale = parallelImageLength / (primeVerticalRadius * cosPhi);
+		if (!std::isfinite(meridianScale) || !std::isfinite(parallelScale) || !(meridianScale > 0.0) || !(parallelScale > 0.0))
+			throw CoordinateOutsideDomainException("The point is outside the projection domain: the meridian or parallel scale is non-finite or non-positive.");
+
+		// The cross product of the images of the parallel (east) and the meridian (north) is positive when they keep the
+		// orientation of east and north.
+		auto const cross = eastingPerLongitude * northingPerLatitude - northingPerLongitude * eastingPerLatitude;
+		auto const cosineOfAngle = (eastingPerLongitude * eastingPerLatitude + northingPerLongitude * northingPerLatitude) / (meridianImageLength * parallelImageLength);
+		if (std::fabs(meridianScale - parallelScale) > kRelativeScaleDifferenceTolerance * meridianScale || std::fabs(cosineOfAngle) > kAbsoluteMeridianParallelCosineTolerance || !(cross > 0.0))
+			throw OperationNotSupportedException(std::format("The numerical derivatives fail the conformality checks for scale equality, orthogonality or orientation: scale {} along the meridian and {} along the parallel, cosine {} of the angle between their images.", meridianScale, parallelScale, cosineOfAngle));
+
+		return { meridianScale, -std::atan2(eastingPerLatitude, northingPerLatitude) };
 	}
 
 	auto MapProjectionBase::RefineReverse(double x, double y, double& lambda, double& phi) const -> void

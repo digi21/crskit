@@ -50,6 +50,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
 #pragma endregion
 #pragma region IMathTransform members
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Oblique Mercator group, Hotine Oblique Mercator).
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 #pragma endregion
 	};

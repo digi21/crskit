@@ -33,6 +33,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		PolarStereographic(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Stereographic, polar).
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};

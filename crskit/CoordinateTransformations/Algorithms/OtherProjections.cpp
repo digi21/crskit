@@ -225,6 +225,19 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		x = zone * 1e6 + _falseEasting + easting;
 	}
 
+	auto TransverseMercatorZonedGrid::SupportsPointScaleFactorAndConvergence() const -> bool
+	{
+		return _transverseMercator->SupportsPointScaleFactorAndConvergence();
+	}
+
+	auto TransverseMercatorZonedGrid::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence
+	{
+		// The k and gamma of the Transverse Mercator of the zone of the point, as in Geo2Proj.
+		auto const zone = Zone(RADIANS_TO_DEGREES(lambda));
+		auto const centralMeridian = DEGREES_TO_RADIANS(_initialLongitude + zone * _zoneWidth - _zoneWidth / 2);
+		return _transverseMercator->GetPointScaleFactorAndConvergence(lambda - centralMeridian, phi);
+	}
+
 	auto TransverseMercatorZonedGrid::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
 	{
 		// |E'| stays below 500 km, so the millions of the easting are the zone.

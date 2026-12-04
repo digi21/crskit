@@ -40,6 +40,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 #pragma region MapProjectionBase members
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, sections 3.1 and 3.4.1.
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 		[[nodiscard]] auto SupportsPointScaleFactorAndConvergence() const -> bool override { return true; }
 		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 #pragma endregion

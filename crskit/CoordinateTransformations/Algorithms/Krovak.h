@@ -41,6 +41,10 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		Krovak(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		[[nodiscard]] auto GetGeo2ProjAxes() const -> Geo2ProjAxes override { return Geo2ProjAxes::SouthingWesting; }
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.4.2 (oblique conic conformal). The modified
+		// methods are not: their polynomial correction "means that the Krovak Modified method is not truly conformal", section 3.4.2.3.
+		[[nodiscard]] auto IsConformal() const -> bool override { return !_modified; }
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
 

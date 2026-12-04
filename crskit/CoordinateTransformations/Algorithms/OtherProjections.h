@@ -33,6 +33,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		BonneSouthOrientated(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		[[nodiscard]] auto GetGeo2ProjAxes() const -> Geo2ProjAxes override { return Geo2ProjAxes::WestingSouthing; }
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
 
@@ -85,6 +86,10 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		TransverseMercatorZonedGrid(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, sections 3.1 (Transverse Mercator group) and 3.5.3.3.
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
+		[[nodiscard]] auto SupportsPointScaleFactorAndConvergence() const -> bool override;
+		[[nodiscard]] auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence override;
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
 
@@ -97,6 +102,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		NewZealandMapGrid(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.7.1.
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
 
@@ -127,6 +134,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		LabordeObliqueMercator(std::shared_ptr<CoordinateSystems::IProjection> const& parameters, bool inverse);
 		auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void override;
 		auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void override;
+		// Conformal: IOGP 373-7-2 (Guidance Note 7-2), July 2026 revision, section 3.1 (Oblique Mercator group, Laborde Oblique Mercator).
+		[[nodiscard]] auto IsConformal() const -> bool override { return true; }
 		auto GetInverse() -> std::shared_ptr<IMathTransform> override;
 	};
 }

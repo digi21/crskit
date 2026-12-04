@@ -33,6 +33,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		double ConvergenceRadians;
 	};
 
+	// Directions of the outputs (x, y) of Geo2Proj.
+	enum class Geo2ProjAxes
+	{
+		EastingNorthing,
+		WestingNorthing,
+		WestingSouthing,
+		SouthingWesting,
+	};
+
 	class MapProjectionBase : public MathTransformBase
 	{
 	public:
@@ -44,13 +53,34 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		virtual auto Geo2Proj(double lambda, double phi, double& x, double& y) const -> void = 0;
 		virtual auto Proj2Geo(double x, double y, double& lambda, double& phi) const -> void = 0;
 
-		// False unless the class overrides GetPointScaleFactorAndConvergence.
-		[[nodiscard]] virtual auto SupportsPointScaleFactorAndConvergence() const -> bool { return false; }
+		[[nodiscard]] virtual auto GetGeo2ProjAxes() const -> Geo2ProjAxes { return Geo2ProjAxes::EastingNorthing; }
+
+		// True when the Guidance Note 7-2 describes the method of the class as conformal.
+		[[nodiscard]] virtual auto IsConformal() const -> bool { return false; }
+
+		// True when GetPointScaleFactorAndConvergence computes k and gamma: the class overrides it with a formula, or the
+		// method is conformal and the numerical computation applies.
+		[[nodiscard]] virtual auto SupportsPointScaleFactorAndConvergence() const -> bool { return IsConformal(); }
 
 		// lambda and phi in radians, as in Geo2Proj: lambda is measured from the prime meridian of the base geographic CRS
-		// and each class subtracts its own central meridian. Throws OperationNotSupportedException when
-		// SupportsPointScaleFactorAndConvergence() is false.
+		// and each class subtracts its own central meridian. Without an override, returns
+		// GetNumericalPointScaleFactorAndConvergence when IsConformal() is true and throws OperationNotSupportedException
+		// otherwise.
 		[[nodiscard]] virtual auto GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence;
+
+		// k and gamma from fourth-order central differences of Geo2Proj with respect to phi and lambda, on the ellipsoid of
+		// the parameters semi_major and semi_minor: k is the scale along the meridian. Throws CoordinateOutsideDomainException
+		// for a non-finite point, for |phi| > pi / 2 and for a latitude less than kMinimumDistanceToPoleRadians from a pole;
+		// throws OperationNotSupportedException when the scales along the meridian and the parallel differ by more than
+		// kRelativeScaleDifferenceTolerance times the first, when the cosine of the angle between the images of the meridian and the
+		// parallel exceeds kAbsoluteMeridianParallelCosineTolerance in absolute value, or when dE/dlambda * dN/dphi - dN/dlambda * dE/dphi is not positive.
+		// Near a pole the projected parallel displacement is short, and coordinate rounding in Geo2Proj can cause the numerical scale or
+		// orthogonality checks to fail (Transverse Mercator: 0.001 degrees from the pole).
+		[[nodiscard]] auto GetNumericalPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence;
+
+		static constexpr double kMinimumDistanceToPoleRadians = 2e-6;
+		static constexpr double kRelativeScaleDifferenceTolerance = 1e-8;
+		static constexpr double kAbsoluteMeridianParallelCosineTolerance = 1e-8;
 
 	protected:
 		// Newton on Geo2Proj from (lambda, phi): refines a reverse conversion given by a truncated series until the
