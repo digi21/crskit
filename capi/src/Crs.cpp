@@ -401,7 +401,7 @@ extern "C"
 				values.emplace_back("standard_parallel2", p.standard_parallel_2);
 				break;
 			default:
-				ThrowInvalidArgument(std::format("method_epsg_code {} is not one of the CRSKIT_METHOD_* codes.", p.method_epsg_code));
+				ThrowInvalidArgument(std::format("method_epsg_code {} is not accepted: crskit_crs_create_projected accepts 9807, 9801, 9802 and 9804.", p.method_epsg_code));
 			}
 
 			if (CRSKIT_METHOD_LCC_2SP != p.method_epsg_code)
