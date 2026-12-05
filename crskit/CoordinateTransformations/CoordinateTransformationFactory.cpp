@@ -612,13 +612,8 @@ namespace CrsKit::CoordinateTransformations
 			{
 				auto const geographic = sourceGeographic ? sourceGeographic : targetGeographic;
 				auto const geocentric = sourceGeocentric ? sourceGeocentric : targetGeocentric;
-				// If CreateFromCoordinateSystems throws TransformationNotFoundException for the datum shift and
-				// HaveSameEllipsoidAndPrimeMeridian returns true, CreateTransformBetweenGeographicAndGeocentricSystemsOfDifferentDatums
-				// returns nullptr, and CreateFromCoordinateSystems converts with the ellipsoid of the geographic coordinate reference
-				// system (CRS).
 				if (!AreSameDatum(geographic->GetHorizontalDatum(), geocentric->GetHorizontalDatum()))
-					if (auto const transformation = CreateTransformBetweenGeographicAndGeocentricSystemsOfDifferentDatums(sourceCS, targetCS, geographic, geocentric, options))
-						return transformation;
+					return CreateTransformBetweenGeographicAndGeocentricSystemsOfDifferentDatums(sourceCS, targetCS, geographic, geocentric, options);
 
 				auto const geographicToGeocentric = CreateGeographicToGeocentricConversion(geographic, geocentric);
 				std::shared_ptr<IMathTransform> mt = sourceGeographic
@@ -744,35 +739,48 @@ namespace CrsKit::CoordinateTransformations
 
 	namespace
 	{
-		// EPSG code of the World Geodetic System 1984 datum.
+		// EPSG codes of the World Geodetic System 1984 (WGS 84) and European Terrestrial Reference System 1989 (ETRS89) datums.
 		constexpr int kWgs84DatumCode = 6326;
+		constexpr int kEtrs89DatumCode = 6258;
 
-		// Returns true when the authority code of datum is 6326 or its name, ignoring case, is one of the names of WGS 84 below.
-		auto IsWgs84Datum(std::shared_ptr<HorizontalDatum> const& datum) -> bool
+		// Returns true when the authority code of datum is datumCode or its name, ignoring case, is one of names.
+		auto IsDatum(HorizontalDatum const& datum, int datumCode, std::initializer_list<char const*> names) -> bool
 		{
-			if (kWgs84DatumCode == datum->GetAuthorityCode())
+			if (datumCode == datum.GetAuthorityCode())
 				return true;
-
-			// For an ENSEMBLE named "World Geodetic System 1984 ensemble" without ID, the Well-known Text version 2 (WKT2)
-			// parser creates a datum with that name and code 0.
-			auto const name = datum->GetName();
-			for (auto const candidate : { "WGS_1984", "WGS 84", "WGS84", "D_WGS_1984", "World Geodetic System 1984", "World Geodetic System 1984 ensemble" })
-				if (0 == compareNoCase(name.c_str(), candidate))
-					return true;
-			return false;
+			auto const name = datum.GetName();
+			return std::ranges::any_of(names, [&name](char const* candidate) { return 0 == compareNoCase(name.c_str(), candidate); });
 		}
 
-		// Returns true when IsWgs84Datum returns true for both datums or HorizontalDatum::CompareTo returns 0. CompareTo
-		// compares a datum without an authority code with the other datum by name, and the catalogue names the WGS 84 datum
-		// "World Geodetic System 1984 ensemble", whereas Well-Known Text without a code names it WGS_1984, D_WGS_1984 or World
-		// Geodetic System 1984. Returns false when a datum is not a HorizontalDatum.
+		// Returns true when the authority code of datum is 6326 or its name is a name of WGS 84 below. For an ENSEMBLE named
+		// "World Geodetic System 1984 ensemble" without ID, the Well-known Text version 2 (WKT2) parser creates a datum with that
+		// name and code 0.
+		auto IsWgs84Datum(std::shared_ptr<HorizontalDatum> const& datum) -> bool
+		{
+			return IsDatum(*datum, kWgs84DatumCode, { "WGS_1984", "WGS 84", "WGS84", "D_WGS_1984", "World Geodetic System 1984", "World Geodetic System 1984 ensemble" });
+		}
+
+		// Returns true when the authority code of datum is 6258 or its name is a name of ETRS89 below, such as the name D_ETRS_1989
+		// of the Environmental Systems Research Institute (ESRI).
+		auto IsEtrs89Datum(HorizontalDatum const& datum) -> bool
+		{
+			return IsDatum(datum, kEtrs89DatumCode, { "ETRS_1989", "D_ETRS_1989", "ETRS89", "ETRS 1989", "European Terrestrial Reference System 1989", "European Terrestrial Reference System 1989 ensemble" });
+		}
+
+		// Returns true when IsWgs84Datum or IsEtrs89Datum returns true for both datums or HorizontalDatum::CompareTo returns 0.
+		// CompareTo compares a datum without an authority code with the other datum by name, and the catalogue names the WGS 84
+		// and ETRS89 datums "World Geodetic System 1984 ensemble" and "European Terrestrial Reference System 1989 ensemble",
+		// whereas Well-Known Text without a code can name them WGS_1984, D_WGS_1984, ETRS_1989 or D_ETRS_1989. Returns false when
+		// a datum is not a HorizontalDatum.
 		auto AreSameDatum(std::shared_ptr<IHorizontalDatum> const& firstDatum, std::shared_ptr<IHorizontalDatum> const& secondDatum) -> bool
 		{
 			auto const firstHorizontalDatum = std::dynamic_pointer_cast<HorizontalDatum>(firstDatum);
 			auto const secondHorizontalDatum = std::dynamic_pointer_cast<HorizontalDatum>(secondDatum);
 			if (!firstHorizontalDatum || !secondHorizontalDatum)
 				return false;
-			return (IsWgs84Datum(firstHorizontalDatum) && IsWgs84Datum(secondHorizontalDatum)) || 0 == firstHorizontalDatum->CompareTo(secondHorizontalDatum);
+			return (IsWgs84Datum(firstHorizontalDatum) && IsWgs84Datum(secondHorizontalDatum))
+				|| (IsEtrs89Datum(*firstHorizontalDatum) && IsEtrs89Datum(*secondHorizontalDatum))
+				|| 0 == firstHorizontalDatum->CompareTo(secondHorizontalDatum);
 		}
 
 		// Returns true when the corresponding semi-axes of the ellipsoids of the two geographic coordinate reference systems
@@ -800,14 +808,6 @@ namespace CrsKit::CoordinateTransformations
 			};
 			return fabs(calculateLongitudeFromGreenwichInRadians(firstGeographicCoordinateSystem.GetPrimeMeridian())
 				- calculateLongitudeFromGreenwichInRadians(secondGeographicCoordinateSystem.GetPrimeMeridian())) < 1e-12;
-		}
-
-		// Returns true when HaveSameEllipsoid returns true with maximumSemiAxisDifferenceInMetres and HaveSamePrimeMeridian
-		// returns true.
-		auto HaveSameEllipsoidAndPrimeMeridian(GeographicCoordinateSystem const& firstGeographicCoordinateSystem, GeographicCoordinateSystem const& secondGeographicCoordinateSystem, double maximumSemiAxisDifferenceInMetres) -> bool
-		{
-			return HaveSameEllipsoid(firstGeographicCoordinateSystem, secondGeographicCoordinateSystem, maximumSemiAxisDifferenceInMetres)
-				&& HaveSamePrimeMeridian(firstGeographicCoordinateSystem, secondGeographicCoordinateSystem);
 		}
 
 		// Returns true when AreSameDatum returns true for the datums of the two geographic coordinate reference systems (CRSs)
@@ -970,11 +970,9 @@ namespace CrsKit::CoordinateTransformations
 		// CreateGeographicSystemOfGeocentricDatum returns, and converts between that CRS and geocentric. For a geographic 2D
 		// CRS, the datum shift uses the geographic 3D CRS of the catalogue for the same datum when FindGeographicSystem3D
 		// returns one with the same angular unit; otherwise the datum shift transforms latitude and longitude and returns the
-		// third coordinate, the ellipsoidal height, unchanged. When CreateFromCoordinateSystems throws
-		// TransformationNotFoundException for the datum shift, the function returns nullptr if the exception is not a
-		// MultipleTransformationsFoundException, which reports several datum shifts without selectOperation, and
-		// HaveSameEllipsoidAndPrimeMeridian returns true for geographic and the geographic CRS of the geocentric datum with a
-		// maximum semi-axis difference of 4e-4 metres; otherwise the function propagates the exception.
+		// third coordinate, the ellipsoidal height, unchanged. When the catalogue has no datum shift, the function throws
+		// TransformationNotFoundException naming sourceCS, targetCS and the datums; it propagates
+		// MultipleTransformationsFoundException, which reports several datum shifts without selectOperation.
 		auto CreateTransformBetweenGeographicAndGeocentricSystemsOfDifferentDatums(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, std::shared_ptr<GeographicCoordinateSystem> const& geographic, std::shared_ptr<GeocentricCoordinateSystem> const& geocentric, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 		{
 			auto geographicForDatumShift = geographic;
@@ -996,15 +994,10 @@ namespace CrsKit::CoordinateTransformations
 			{
 				throw;
 			}
-			catch (TransformationNotFoundException const&)
+			catch (TransformationNotFoundException const& exception)
 			{
-				// The maximum accepted difference between corresponding ellipsoid semi-axes is 0.4 millimetres. The semi-minor axes
-				// of the Geodetic Reference System 1980 (GRS 1980) and World Geodetic System 1984 (WGS 84) ellipsoids differ by
-				// 0.105 millimetres. For identical latitude, longitude and ellipsoidal height, the Euclidean distance between the
-				// geocentric coordinates computed with the GRS 1980 and WGS 84 ellipsoids is at most 0.121 millimetres.
-				if (!HaveSameEllipsoidAndPrimeMeridian(*geographic, *geographicOfGeocentricDatum, 4e-4))
-					throw;
-				return nullptr;
+				throw TransformationNotFoundException(std::format("No transformation was created between the coordinate system {} ({}) and the coordinate system {} ({}): {}",
+					sourceCS->GetAuthorityCode(), sourceCS->GetName(), targetCS->GetAuthorityCode(), targetCS->GetName(), exception.what()));
 			}
 			auto const datumShift = datumShiftCoordinateTransformation->GetMathTransform();
 			auto const inverseDatumShift = datumShift->GetInverse();

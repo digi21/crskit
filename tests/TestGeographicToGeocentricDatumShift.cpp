@@ -143,17 +143,27 @@ TEST(GeographicToGeocentricDatumShift, Ed50TwoDimensionalToWgs84GeocentricCallsS
 
 // World Geodetic System 1984 (WGS 84), realization G1762, geographic 3D (European Petroleum Survey Group (EPSG) code 7665)
 // and WGS 84 geocentric (EPSG 4978) have different datums and the catalogue has no operation between EPSG 7665 and EPSG
-// 4979, but the two datums have the WGS 84 ellipsoid and the Greenwich meridian, so the transformation converts with the
-// WGS 84 ellipsoid.
-TEST(GeographicToGeocentricDatumShift, Wgs84RealizationToWgs84GeocentricConvertsWithoutDatumShift)
+// 4979. CreateFromCoordinateSystems throws TransformationNotFoundException naming both datums, although both have the WGS
+// 84 ellipsoid and the Greenwich meridian.
+TEST(GeographicToGeocentricDatumShift, Wgs84RealizationToWgs84GeocentricThrowsTransformationNotFoundException)
 {
-	ExpectPointCoordinatesWithinTolerances({ 4886078.813811, -256068.540034, 4078049.850961 }, Transform(CreateCrs(7665), CreateCrs(4978), kEd50Point), kGeocentricTolerances);
+	try
+	{
+		static_cast<void>(Transform(CreateCrs(7665), CreateCrs(4978), kEd50Point));
+		FAIL() << "expected TransformationNotFoundException";
+	}
+	catch (TransformationNotFoundException const& exception)
+	{
+		std::string const message{ exception.what() };
+		EXPECT_NE(std::string::npos, message.find("World Geodetic System 1984 (G1762)")) << message;
+		EXPECT_NE(std::string::npos, message.find("World Geodetic System 1984 ensemble")) << message;
+	}
 }
 
 // European Terrestrial Reference System 1989 (ETRS89) defined in Well-Known Text version 1 with the datum name D_ETRS_1989
 // of the Environmental Systems Research Institute (ESRI) and ETRS89 geocentric (European Petroleum Survey Group (EPSG)
-// code 4936) use the Geodetic Reference System 1980 (GRS 1980) ellipsoid and the Greenwich meridian, so the
-// transformation converts with the GRS 1980 ellipsoid.
+// code 4936) have the same datum, so the transformation converts with the Geodetic Reference System 1980 (GRS 1980)
+// ellipsoid.
 TEST(GeographicToGeocentricDatumShift, Etrs89WithEsriDatumNameToEtrs89GeocentricConvertsWithoutDatumShift)
 {
 	auto const etrs89 = GetCoordinateSystemFactory()->CreateFromWkt(
@@ -161,30 +171,49 @@ TEST(GeographicToGeocentricDatumShift, Etrs89WithEsriDatumNameToEtrs89Geocentric
 	ExpectPointCoordinatesWithinTolerances({ 4886078.813845, -256068.540036, 4078049.850855 }, Transform(etrs89, CreateCrs(4936), kEd50Point), kGeocentricTolerances);
 }
 
-// CreateFromCoordinateSystems converts coordinates from a European Datum 1950 (ED50) geographic 3D coordinate reference
-// system whose datum is named European_Datum_1950 to an ED50 geocentric system whose datum is named ED50. Neither datum
-// defines TOWGS84 parameters for the transformation to World Geodetic System 1984. The datum names differ, but both
-// systems use the International 1924 ellipsoid and the Greenwich prime meridian.
-TEST(GeographicToGeocentricDatumShift, Ed50WithoutTowgs84ToGeocentricWithDatumNameEd50ConvertsWithoutDatumShift)
+// A European Datum 1950 (ED50) geographic 3D coordinate reference system whose datum is named European_Datum_1950 and an
+// ED50 geocentric system whose datum is named ED50 have no authority codes and no TOWGS84 parameters, so crskit cannot
+// establish that the two datums are the same. CreateFromCoordinateSystems throws TransformationNotFoundException, although
+// both systems use the International 1924 ellipsoid and the Greenwich prime meridian.
+TEST(GeographicToGeocentricDatumShift, Ed50WithoutTowgs84ToGeocentricWithDatumNameEd50ThrowsTransformationNotFoundException)
 {
 	auto const ed50 = GetCoordinateSystemFactory()->CreateFromWkt(
 		R"WKT(GEOGCS["ED50 3D",DATUM["European_Datum_1950",SPHEROID["International 1924",6378388,297]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AXIS["Latitude",NORTH],AXIS["Longitude",EAST],AXIS["Ellipsoidal height",UP]])WKT");
 	auto const ed50Geocentric = GetCoordinateSystemFactory()->CreateFromWkt(
 		R"WKT(GEOCCS["ED50 geocentric",DATUM["ED50",SPHEROID["International 1924",6378388,297]],PRIMEM["Greenwich",0],UNIT["metre",1])WKT");
-	ExpectPointCoordinatesWithinTolerances(kEd50GeocentricPointOfEd50Point, Transform(ed50, ed50Geocentric, kEd50Point), kGeocentricTolerances);
+	EXPECT_THROW(static_cast<void>(Transform(ed50, ed50Geocentric, kEd50Point)), TransformationNotFoundException);
 }
 
 // The catalogue has no operation between International Terrestrial Reference Frame 2014 (ITRF2014; European Petroleum
-// Survey Group (EPSG) code 7912) and World Geodetic System 1984 (WGS 84; EPSG 4979). The semi-minor axes of the Geodetic
-// Reference System 1980 (GRS 1980) ellipsoid of ITRF2014 and of the WGS 84 ellipsoid differ by 0.105 millimetres, so the
-// transformation to WGS 84 geocentric (EPSG 4978) converts with the GRS 1980 ellipsoid. The test checks that the inverse
-// returns kEd50Point within kLatitudeLongitudeHeightTolerances.
-TEST(GeographicToGeocentricDatumShift, Itrf2014ToWgs84GeocentricConvertsWithGrs1980Ellipsoid)
+// Survey Group (EPSG) code 7912) and World Geodetic System 1984 (WGS 84; EPSG 4979). CreateFromCoordinateSystems throws
+// TransformationNotFoundException from EPSG 7912 to WGS 84 geocentric (EPSG 4978), although the semi-minor axes of the
+// Geodetic Reference System 1980 (GRS 1980) ellipsoid of ITRF2014 and of the WGS 84 ellipsoid differ by 0.105 millimetres.
+TEST(GeographicToGeocentricDatumShift, Itrf2014ToWgs84GeocentricThrowsTransformationNotFoundException)
 {
-	auto const transformation = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(7912), CreateCrs(4978))->GetMathTransform();
-	auto const geocentricPoint = transformation->Transform(kEd50Point);
-	ExpectPointCoordinatesWithinTolerances({ 4886078.813845, -256068.540036, 4078049.850855 }, geocentricPoint, kGeocentricTolerances);
-	ExpectPointCoordinatesWithinTolerances(kEd50Point, transformation->GetInverse()->Transform(geocentricPoint), kLatitudeLongitudeHeightTolerances);
+	EXPECT_THROW(static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(7912), CreateCrs(4978))), TransformationNotFoundException);
+}
+
+// The catalogue has no operation from NAD83(PA11) (EPSG 6321), NAD83(CSRS)v2 (8235), NAD83(CSRS)v8 (10413) and ONGD17
+// (9293) to WGS 84 (EPSG 4979), only to other realizations of WGS 84. CreateFromCoordinateSystems throws
+// TransformationNotFoundException, not MultipleTransformationsFoundException, to WGS 84 geocentric (EPSG 4978).
+TEST(GeographicToGeocentricDatumShift, RealizationsWithoutOperationToWgs84ThrowTransformationNotFoundException)
+{
+	for (auto const geographicCode : { 6321, 8235, 10413, 9293 })
+	{
+		try
+		{
+			static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(geographicCode), CreateCrs(4978)));
+			ADD_FAILURE() << geographicCode << ": expected TransformationNotFoundException";
+		}
+		catch (MultipleTransformationsFoundException const&)
+		{
+			ADD_FAILURE() << geographicCode << ": expected TransformationNotFoundException, not MultipleTransformationsFoundException";
+		}
+		catch (TransformationNotFoundException const& exception)
+		{
+			EXPECT_NE(std::string::npos, std::string{ exception.what() }.find("World Geodetic System 1984 ensemble")) << geographicCode;
+		}
+	}
 }
 
 // CreateFromCoordinateSystems throws TransformationNotFoundException when asked to create a transformation from a
