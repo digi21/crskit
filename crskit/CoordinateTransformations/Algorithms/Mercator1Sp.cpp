@@ -37,7 +37,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	auto Mercator1Sp::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
 		x = _falseEasting + _semiMajorAxis * _k0 * (LongitudeFromOrigin(lambda, _longitude0));
-		y = _falseNorthing + _semiMajorAxis * _k0 * log(tan(M_PI / 4 + phi / 2) * pow((1 - _e * sin(phi)) / (1 + _e * sin(phi)), (_e / 2)));
+		y = IsNearPole(phi, M_PI / 2) || IsNearPole(phi, -M_PI / 2)
+			? std::copysign(std::numeric_limits<double>::infinity(), phi)
+			: _falseNorthing + _semiMajorAxis * _k0 * log(tan(M_PI / 4 + phi / 2) * pow((1 - _e * sin(phi)) / (1 + _e * sin(phi)), (_e / 2)));
 	}
 
 	auto Mercator1Sp::GetPointScaleFactorAndConvergence(double lambda, double phi) const -> PointScaleFactorAndConvergence

@@ -76,6 +76,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	auto PolarStereographic::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
+		// The pole opposite to the pole of the projection maps to infinity.
+		if (IsNearPole(phi, _south ? M_PI / 2 : -M_PI / 2))
+		{
+			x = y = std::numeric_limits<double>::infinity();
+			return;
+		}
+
 		auto const rho = _k * T(phi);
 		auto const dLambda = LongitudeFromOrigin(lambda, _longitudeOfOrigin);
 		x = _falseEasting + rho * sin(dLambda);

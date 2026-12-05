@@ -88,7 +88,17 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		// (1 + sin(phi)) / (1 - sin(phi)) and of cos(phi) gives a finite but false k.
 		static auto ThrowIfInvalidPointScaleFactorCoordinates(double lambda, double phi) -> void;
 
+		// In the forward direction, Transform clamps a finite latitude to the nearest pole when the latitude exceeds the pole by at
+		// most this many radians, and throws CoordinateOutsideDomainException for a larger excess.
+		static constexpr double kLatitudeBeyondPoleToleranceRadians = 1e-12;
+
 	protected:
+		// True when phi is less than kMinimumDistanceToPoleRadians from pole (pi / 2 or -pi / 2). Geo2Proj of a projection
+		// whose image of that pole is at infinity (Polar Stereographic, Mercator, Lambert Conic Conformal) returns infinite
+		// coordinates for such a phi; the formulas return finite values there because tan(pi / 2) is about 1.6e16 in double
+		// precision.
+		[[nodiscard]] static auto IsNearPole(double phi, double pole) -> bool { return std::fabs(phi - pole) < kMinimumDistanceToPoleRadians; }
+
 		// Newton on Geo2Proj from (lambda, phi): refines a reverse conversion given by a truncated series until the
 		// forward conversion reproduces (x, y) to 1e-9 m.
 		auto RefineReverse(double x, double y, double& lambda, double& phi) const -> void;

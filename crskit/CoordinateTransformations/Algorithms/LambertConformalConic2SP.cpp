@@ -39,6 +39,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 #pragma region MapProjectionBase members
 	auto LambertConformalConic2SP::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
+		// The pole on the opposite side of the cone apex maps to infinity.
+		if (IsNearPole(phi, _n > 0 ? -M_PI / 2 : M_PI / 2))
+		{
+			x = y = std::numeric_limits<double>::infinity();
+			return;
+		}
+
 		auto const sinPhi = sin(phi);
 
 		auto const t = tan(M_PI / 4.0 - phi / 2.0) / pow((1.0 - _e * sinPhi) / (1.0 + _e * sinPhi), _e / 2.0);

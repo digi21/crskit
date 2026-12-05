@@ -133,7 +133,15 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 		if (!_inverse)
 		{
 			auto lambda = DEGREES_TO_RADIANS(point[0]);
-			auto const phi = DEGREES_TO_RADIANS(point[1]);
+			auto phi = DEGREES_TO_RADIANS(point[1]);
+
+			// A non-finite latitude passes to Geo2Proj unchanged.
+			if (std::isfinite(phi) && std::fabs(phi) > M_PI / 2)
+			{
+				if (std::fabs(phi) - M_PI / 2 > kLatitudeBeyondPoleToleranceRadians)
+					throw CoordinateOutsideDomainException(std::format("The latitude {} degrees is beyond a pole.", point[1]));
+				phi = std::copysign(M_PI / 2, phi);
+			}
 
 			// Normalise longitude to [-pi, pi] in O(1). A while-loop here hangs when lambda is huge or
 			// non-finite (subtracting 2*pi from a value >= ~2^53*pi never changes it). Leave non-finite

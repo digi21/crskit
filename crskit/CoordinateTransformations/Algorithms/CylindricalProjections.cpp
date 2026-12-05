@@ -61,7 +61,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	auto MercatorSpherical::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
 		x = _falseEasting + _radius * _k0 * LongitudeFromOrigin(lambda, _longitudeOfOrigin);
-		y = _falseNorthing + _radius * _k0 * log(tan(M_PI / 4 + phi / 2));
+		y = IsNearPole(phi, M_PI / 2) || IsNearPole(phi, -M_PI / 2)
+			? std::copysign(std::numeric_limits<double>::infinity(), phi)
+			: _falseNorthing + _radius * _k0 * log(tan(M_PI / 4 + phi / 2));
 	}
 
 	auto MercatorSpherical::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void
@@ -88,7 +90,9 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 	auto MercatorSphericalConformalSphere::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
 		x = _falseEasting + _radius * LongitudeFromOrigin(lambda, _longitudeOfOrigin);
-		y = _falseNorthing + _radius * log(tan(M_PI / 4 + phi / 2));
+		y = IsNearPole(phi, M_PI / 2) || IsNearPole(phi, -M_PI / 2)
+			? std::copysign(std::numeric_limits<double>::infinity(), phi)
+			: _falseNorthing + _radius * log(tan(M_PI / 4 + phi / 2));
 	}
 
 	auto MercatorSphericalConformalSphere::Proj2Geo(double x, double y, double& lambda, double& phi) const -> void

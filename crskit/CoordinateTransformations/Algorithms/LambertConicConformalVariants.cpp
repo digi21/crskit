@@ -52,6 +52,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::MapProjections
 
 	auto LambertConicConformalVariant::Geo2Proj(double lambda, double phi, double& x, double& y) const -> void
 	{
+		// The pole on the opposite side of the cone apex maps to infinity.
+		if (IsNearPole(phi, _c.n > 0 ? -M_PI / 2 : M_PI / 2))
+		{
+			x = y = std::numeric_limits<double>::infinity();
+			return;
+		}
+
 		auto const r = Radius(phi);
 		auto const theta = _c.n * LongitudeFromOrigin(lambda, _c.longitudeOfOrigin) - _c.alpha;
 		x = _c.falseEasting + (_c.west ? -r : r) * sin(theta);
