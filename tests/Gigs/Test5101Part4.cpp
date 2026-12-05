@@ -8,20 +8,30 @@ using namespace CrsKit::CoordinateTransformations;
 
 namespace
 {
-	void ExecuteTests(MathTransform const& d, MathTransform const& i)
+	// The Geospatial Integrity of Geoscience Software (GIGS) data list easting before northing. When northingFirst is true, this
+	// helper passes the expected coordinates to TestDirectTransform in (northing, easting) order.
+	void TestDirectTransformEastingNorthing(MathTransform const& directTransform, bool northingFirst, double latitude, double longitude, double easting, double northing, double coordinateTolerance)
 	{
-            TestDirectTransform(d, Sexa2DecimalDegrees(80, 0, 00.952, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 57.636, CardinalPoint::W), 5422500.000, 18889800.002, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(40, 0, 01.109, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 59.050, CardinalPoint::W), 5158399.999, 14439199.987, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(0, 0, 01.113, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 58.627, CardinalPoint::W),  5054400.005, 10001999.999, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(19, 59, 59.742, CardinalPoint::S), Sexa2DecimalDegrees(64, 0, 01.683, CardinalPoint::W), 5081100.017, 7784599.993, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(60, 0, 01.443, CardinalPoint::S), Sexa2DecimalDegrees(63, 59, 59.573, CardinalPoint::W), 5276899.994, 3341099.995, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(40, 0, 00.774, CardinalPoint::S), Sexa2DecimalDegrees(70, 0, 00.752, CardinalPoint::W), 4645300.113, 5524200.123, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(39, 59, 58.609, CardinalPoint::S), Sexa2DecimalDegrees(67, 59, 58.320, CardinalPoint::W), 4816500.043, 5541700.028, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(39, 59, 58.522, CardinalPoint::S), Sexa2DecimalDegrees(65, 59, 58.748, CardinalPoint::W), 4987500.009, 5555200.001, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(39, 59, 58.893, CardinalPoint::S), Sexa2DecimalDegrees(63, 59, 58.920, CardinalPoint::W), 5158400.010, 5564799.987, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(40, 0, 00.649, CardinalPoint::S), Sexa2DecimalDegrees(62, 0, 00.280, CardinalPoint::W), 5329199.995, 5570500.009, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(40, 0, 01.190, CardinalPoint::S), Sexa2DecimalDegrees(60, 0, 00.000, CardinalPoint::W), 5500000.000, 5572399.996, 1E-2);
-            TestDirectTransform(d, Sexa2DecimalDegrees(40, 0, 00.649, CardinalPoint::S), Sexa2DecimalDegrees(57, 59, 59.720, CardinalPoint::W), 5670800.005, 5570500.009, 1E-2);
+		if (northingFirst)
+			TestDirectTransform(directTransform, latitude, longitude, northing, easting, coordinateTolerance);
+		else
+			TestDirectTransform(directTransform, latitude, longitude, easting, northing, coordinateTolerance);
+	}
+
+	void ExecuteTests(MathTransform const& d, MathTransform const& i, bool northingFirst)
+	{
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(80, 0, 00.952, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 57.636, CardinalPoint::W), 5422500.000, 18889800.002, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(40, 0, 01.109, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 59.050, CardinalPoint::W), 5158399.999, 14439199.987, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(0, 0, 01.113, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 58.627, CardinalPoint::W),  5054400.005, 10001999.999, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(19, 59, 59.742, CardinalPoint::S), Sexa2DecimalDegrees(64, 0, 01.683, CardinalPoint::W), 5081100.017, 7784599.993, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(60, 0, 01.443, CardinalPoint::S), Sexa2DecimalDegrees(63, 59, 59.573, CardinalPoint::W), 5276899.994, 3341099.995, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(40, 0, 00.774, CardinalPoint::S), Sexa2DecimalDegrees(70, 0, 00.752, CardinalPoint::W), 4645300.113, 5524200.123, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(39, 59, 58.609, CardinalPoint::S), Sexa2DecimalDegrees(67, 59, 58.320, CardinalPoint::W), 4816500.043, 5541700.028, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(39, 59, 58.522, CardinalPoint::S), Sexa2DecimalDegrees(65, 59, 58.748, CardinalPoint::W), 4987500.009, 5555200.001, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(39, 59, 58.893, CardinalPoint::S), Sexa2DecimalDegrees(63, 59, 58.920, CardinalPoint::W), 5158400.010, 5564799.987, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(40, 0, 00.649, CardinalPoint::S), Sexa2DecimalDegrees(62, 0, 00.280, CardinalPoint::W), 5329199.995, 5570500.009, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(40, 0, 01.190, CardinalPoint::S), Sexa2DecimalDegrees(60, 0, 00.000, CardinalPoint::W), 5500000.000, 5572399.996, 1E-2);
+            TestDirectTransformEastingNorthing(d, northingFirst, Sexa2DecimalDegrees(40, 0, 00.649, CardinalPoint::S), Sexa2DecimalDegrees(57, 59, 59.720, CardinalPoint::W), 5670800.005, 5570500.009, 1E-2);
 
             ExecuteIterations(d, i, Sexa2DecimalDegrees(80, 0, 00.952, CardinalPoint::N), Sexa2DecimalDegrees(63, 59, 57.636, CardinalPoint::W));
         	}
@@ -38,7 +48,7 @@ TEST(Test5101Part4, Test5101_part_4)
 	auto const pcs = gigs.CreateProjectedCoordinateSystem("62018");
 	auto const gcs = pcs->GetGeographicCoordinateSystem();
 	auto const [d, i] = BuildDirectInverse(gcs, pcs);
-	ExecuteTests(d, i);
+	ExecuteTests(d, i, AxisOrientationEnum::North == pcs->GetAxis(0).GetOrientation());
 }
 
 TEST(Test5101Part4, Test5101_part_4_Wkt)
@@ -48,7 +58,7 @@ TEST(Test5101Part4, Test5101_part_4_Wkt)
 	ASSERT_TRUE(pcs);
 	auto const gcs = pcs->GetGeographicCoordinateSystem();
 	auto const [d, i] = BuildDirectInverse(gcs, pcs);
-	ExecuteTests(d, i);
+	ExecuteTests(d, i, AxisOrientationEnum::North == pcs->GetAxis(0).GetOrientation());
 }
 
 TEST(Test5101Part4, Test5101_part_4_Epsg)
@@ -56,7 +66,7 @@ TEST(Test5101Part4, Test5101_part_4_Epsg)
 	auto const pcs = GetCoordinateSystemAuthorityFactory()->CreateProjectedCoordinateSystem(22175);
 	auto const gcs = pcs->GetGeographicCoordinateSystem();
 	auto const [d, i] = BuildDirectInverse(gcs, pcs);
-	ExecuteTests(d, i);
+	ExecuteTests(d, i, AxisOrientationEnum::North == pcs->GetAxis(0).GetOrientation());
 }
 
 TEST(Test5101Part4, Test5101_part_4_WktEpsg)
@@ -66,7 +76,7 @@ TEST(Test5101Part4, Test5101_part_4_WktEpsg)
 	ASSERT_TRUE(pcs);
 	auto const gcs = pcs->GetGeographicCoordinateSystem();
 	auto const [d, i] = BuildDirectInverse(gcs, pcs);
-	ExecuteTests(d, i);
+	ExecuteTests(d, i, AxisOrientationEnum::North == pcs->GetAxis(0).GetOrientation());
 }
 
 TEST(Test5101Part4, Test5101_part_4_MathTransform)
@@ -74,5 +84,5 @@ TEST(Test5101Part4, Test5101_part_4_MathTransform)
 	auto const mtf = GetMathTransformFactory();
 	auto const d = mtf->CreateFromWkt(kMtD_Test5101_part_4_MathTransform);
 	auto const i = mtf->CreateFromWkt(kMtI_Test5101_part_4_MathTransform);
-	ExecuteTests(d, i);
+	ExecuteTests(d, i, false);
 }

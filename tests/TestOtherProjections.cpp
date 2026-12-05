@@ -47,9 +47,9 @@ TEST_P(OtherProjections, ForwardAndReverse)
 INSTANTIATE_TEST_SUITE_P(EveryMethod, OtherProjections, ::testing::Values(
 	// Lisbon 1890 (Lisbon) / Portugal Bonne New, axes south and west; longitude from Lisbon
 	OtherCase{ 2963, 4904, 40.076, 1.593906111111112, -45611.81814284904, -50653.20646338004, 1e-3 },
-	// Vanua Levu 1915 / Vanua Levu Grid (Clarke's links). The axes are X north, Y east; crskit keeps (E, N) for axes named
-	// that way (see CreateProjectionTransforms), PROJ returns (N, E).
-	OtherCase{ 3139, 4748, -16.5, 179.3, 1233640.5403654424, 1525372.0496399868, 1e-3 },
+	// Vanua Levu 1915 / Vanua Levu Grid (Clarke's links). The axes are X north, Y east, so the transformation returns (N, E),
+	// as PROJ does.
+	OtherCase{ 3139, 4748, -16.5, 179.3, 1525372.0496399868, 1233640.5403654424, 1e-3 },
 	// Deir ez Zor / Levant Zone, GN7-2 example
 	OtherCase{ 22700, 4227, 37 + 31 / 60.0 + 17.625 / 3600, 34 + 8 / 60.0 + 11.291 / 3600, 15707.96, 623165.96, 0.01 },
 	// WGS 84 / UTM grid system (northern hemisphere): zone 30
@@ -62,7 +62,7 @@ INSTANTIATE_TEST_SUITE_P(EveryMethod, OtherProjections, ::testing::Values(
 // Laborde Oblique Mercator (9813), Tananarive (Paris) / Laborde Grid, latitude and longitude in grads from Paris. EPSG gives
 // the IGN NT/G 74 closed form, implemented here; PROJ implements Laborde's series in the longitude difference, and the two
 // differ by up to 8 cm over Madagascar (PROJ's series is truncated), so PROJ 9.8.1 is the reference to 0.1 m. The axes are X
-// north, Y east, which crskit returns as (E, N) (see CreateProjectionTransforms). The reverse conversion is checked exactly.
+// north, Y east, so the transformation returns the northing first. The inverse transformation must reproduce the input latitude and longitude within 1e-10 grads.
 TEST(LabordeObliqueMercator, ForwardNearProjAndExactReverse)
 {
 	auto const factory = GetCoordinateSystemAuthorityFactory();
@@ -72,8 +72,8 @@ TEST(LabordeObliqueMercator, ForwardNearProjAndExactReverse)
 		std::tuple{ -14.0 / 0.9, 49.5 / 0.9, 1334765.4523260922, 983517.0957908602 } })
 	{
 		auto const projected = forward->Transform({ latitude, longitude });
-		EXPECT_NEAR(east, projected[0], 0.1);
-		EXPECT_NEAR(north, projected[1], 0.1);
+		EXPECT_NEAR(north, projected[0], 0.1);
+		EXPECT_NEAR(east, projected[1], 0.1);
 
 		auto const geographic = forward->GetInverse()->Transform({ projected[0], projected[1] });
 		EXPECT_NEAR(latitude, geographic[0], 1e-10);

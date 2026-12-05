@@ -266,37 +266,11 @@ namespace CrsKit::CoordinateTransformations
 			return make_shared<ConcatenatedTransform>(transformations);
 		}
 
-		//  Coordinate swap depending on the axes:
-		//
-		//	In a projected coordinate system it is normal to find X (oriented east), Y (oriented north), but there are projected coordinate systems such as
-		//	or 3035 whose axes are: Y (North), X (East); therefore in these systems X and Y would need to be swapped when calling the transformation algorithms
-		//	(which by definition always expect to receive X,Y) by means of an affine transformation that swaps axes.
-		//
-		//	There is another coordinate system (22175, used in test 5101_part_4) whose axes are X (north), Y (east). In this case they must not be swapped.
-		//
-		//	So this might suggest that the criterion for swapping axes is to look at the orientation of the first axis, and if it is North and the second East, swap them,
-		//  but that is not the case, since there are coordinate reference systems, like 23700, whose first axis is Y (east), X (north) as in test 5105_part_2, in which
-		//	the axes must not be swapped, they simply have a different name.
-		//
-		//	There are projected systems whose axes are not named X,Y,E,N, such as system 3388 (Pulkovo 1942 / Caspian Sea Mercator) used in the test
-		//	5112_Mercator_(variantB), whose names are "none" and where the coordinate axis must indeed be swapped.
-		//	
-		//	Summary:
-		//		X | East  | Y | North | <-- NO
-		//		Y | North | X | East  | <-- YES
-		//		X | North | Y | East  | <-- NO
-		//		Y | East  | X | North | <-- NO
-		//	    * * | North | * | East  | <-- YES
-		//
-		//	So first I check the names. If they are Y,X or N,E I swap them when their orientations are North,South.
-		//	If the names are not X,Y,E,N I swap them when their orientations are North, East.
-		if ((pcs->GetAxis(0).GetName() == "Y" || pcs->GetAxis(0).GetName() == "N") && (pcs->GetAxis(1).GetName() == "X" || pcs->GetAxis(1).GetName() == "E") ||
-			(pcs->GetAxis(0).GetName() != "X" && pcs->GetAxis(0).GetName() != "Y" && pcs->GetAxis(0).GetName() != "E" && pcs->GetAxis(0).GetName() != "N" &&
-				pcs->GetAxis(1).GetName() != "X" && pcs->GetAxis(1).GetName() != "Y" && pcs->GetAxis(1).GetName() != "E" && pcs->GetAxis(1).GetName() != "N"))
-		{
-			if (pcs->GetAxis(0).GetOrientation() == AxisOrientationEnum::North && pcs->GetAxis(1).GetOrientation() == AxisOrientationEnum::East)
-				transformations.push_back(Affine::AffineSwapAxesTransform(2));
-		}
+		// The projection formulas return easting and northing. A CRS whose first axis points north and second axis points east,
+		// whatever the names of the axes (X north and Y east in EPSG 22175 and 3139, Y north and X east in EPSG 3035), receives
+		// them swapped.
+		if (pcs->GetAxis(0).GetOrientation() == AxisOrientationEnum::North && pcs->GetAxis(1).GetOrientation() == AxisOrientationEnum::East)
+			transformations.push_back(Affine::AffineSwapAxesTransform(2));
 
 		return make_shared<ConcatenatedTransform>(transformations);
 	}
