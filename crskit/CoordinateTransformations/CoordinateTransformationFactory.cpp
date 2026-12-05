@@ -393,6 +393,11 @@ namespace CrsKit::CoordinateTransformations
 
 	auto StaticCoordinateTransformationFactory::CreateTransformsFromSystemToSystemCompatibleWithTransformMethods(std::shared_ptr<GeographicCoordinateSystem> const& geo, int pointDimensions) -> vector<shared_ptr<IMathTransform>>
 	{
+		// The steps take the ellipsoidal height of a geographic 3D CRS as the third coordinate. A WKT 2 CRS can order its axes
+		// differently with ORDER[n].
+		if (3 == geo->GetDimension() && AxisOrientationEnum::Up != geo->GetAxis(2).GetOrientation() && AxisOrientationEnum::Down != geo->GetAxis(2).GetOrientation())
+			throw UnsupportedFormatException(std::format("The third axis of the geographic 3D coordinate system {} is not the ellipsoidal height; transformations require the ellipsoidal height as the third axis.", geo->GetName()));
+
 		vector<shared_ptr<IMathTransform>> transformations;
 
 		if (HasLatitudeFirst(*geo))

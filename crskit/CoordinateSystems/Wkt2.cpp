@@ -215,21 +215,14 @@ namespace CrsKit::Wkt
 			return unit ? ParseLengthUnitNode(*unit) : fallback;
 		}
 
-		// Returns the unit node with one of the keywords inside the AXIS child of root at the zero-based axisIndex, or nullptr
-		// when root has no AXIS child at axisIndex or that AXIS node has no such unit node. A coordinate system declares the unit in each AXIS node instead of after the last one when its
-		// axes use different units, and the WKT2 that PROJ writes declares the unit inside each AXIS node.
+		// Returns the unit node with one of the keywords inside the AXIS child of root at the zero-based axisIndex in coordinate
+		// order (AxisInfo::GetAxisNodesInCoordinateOrder), or nullptr when root has no AXIS child at axisIndex or that AXIS node has no such
+		// unit node. A coordinate system declares the unit in each AXIS node instead of after the last one when its axes use
+		// different units, and the WKT2 that PROJ writes declares the unit inside each AXIS node.
 		auto FindAxisUnit(TokenWkt const& root, std::size_t axisIndex, std::initializer_list<const char*> keywords) -> const TokenWkt*
 		{
-			std::size_t axisCount = 0;
-			for (std::size_t childIndex = 0; childIndex < root.GetChildCount(); ++childIndex)
-			{
-				auto const& child = root.GetChild(childIndex);
-				if (0 != compareNoCase(child.GetName().c_str(), "AXIS"))
-					continue;
-				if (axisIndex == axisCount++)
-					return FindChild(child, keywords);
-			}
-			return nullptr;
+			auto const axisNodes = AxisInfo::GetAxisNodesInCoordinateOrder(root);
+			return axisIndex < axisNodes.size() ? FindChild(*axisNodes[axisIndex], keywords) : nullptr;
 		}
 
 		// Returns the unit that root declares after its AXIS nodes; otherwise, the unit that the AXIS node at axisIndex declares;
@@ -298,8 +291,19 @@ namespace CrsKit::Wkt
 				datumNode->GetChild(0).GetString(), datumAuthority, datumCode, "", "",
 				DatumType::HD_Geocentric, ellipsoid, nullptr);
 
+			auto axes = AxisInfo::FromWkt(root);
+			if (axes.empty())
+			{
+				axes.resize(2);
+				axes[0] = AxisInfo{"Lat", AxisOrientationEnum::North};
+				axes[1] = AxisInfo{"Lon", AxisOrientationEnum::East};
+			}
+
+			// The ellipsoidal height axis points up or down; the other axes are angular and share the unit of the first of them.
+			auto const isHeightAxis = [](AxisInfo const& axis) { return AxisOrientationEnum::Up == axis.GetOrientation() || AxisOrientationEnum::Down == axis.GetOrientation(); };
+			auto const firstAngularAxisIndex = static_cast<std::size_t>(std::ranges::find_if_not(axes, isHeightAxis) - axes.begin());
 			AngularUnit const degree{"degree", "EPSG", 9122, "", "", 0.0174532925199433};
-			auto const angularUnit = ParseCoordinateSystemAngleUnit(root, 0, degree);
+			auto const angularUnit = ParseCoordinateSystemAngleUnit(root, firstAngularAxisIndex, degree);
 
 			PrimeMeridian primeMeridian{"Greenwich", "EPSG", 8901, "", "", angularUnit, 0.0};
 			if (auto const* primemNode = FindChild(root, {"PRIMEM", "PRIMEMERIDIAN"}))
@@ -313,25 +317,19 @@ namespace CrsKit::Wkt
 					primemNode->GetChild(1).GetDouble()};
 			}
 
-			auto axes = AxisInfo::FromWkt(root);
-			if (axes.empty())
-			{
-				axes.resize(2);
-				axes[0] = AxisInfo{"Lat", AxisOrientationEnum::North};
-				axes[1] = AxisInfo{"Lon", AxisOrientationEnum::East};
-			}
-
 			std::vector<AnyUnit> units;
-			units.resize(axes.size());
-			units[0] = angularUnit;
-			units[1] = angularUnit;
-			if (axes.size() == 3)
+			for (std::size_t axisIndex = 0; axisIndex < axes.size(); ++axisIndex)
 			{
-				// Only the third AXIS node or a LENGTHUNIT node after the axes can declare the unit of the ellipsoidal height.
-				auto const* heightUnit = FindAxisUnit(root, 2, {"LENGTHUNIT", "UNIT"});
+				if (!isHeightAxis(axes[axisIndex]))
+				{
+					units.emplace_back(angularUnit);
+					continue;
+				}
+				// Only the AXIS node of the ellipsoidal height or a LENGTHUNIT node after the axes can declare its unit.
+				auto const* heightUnit = FindAxisUnit(root, axisIndex, {"LENGTHUNIT", "UNIT"});
 				if (nullptr == heightUnit)
 					heightUnit = FindChild(root, {"LENGTHUNIT"});
-				units[2] = heightUnit ? ParseLengthUnitNode(*heightUnit) : LinearUnit{"metre", 1.0};
+				units.emplace_back(heightUnit ? ParseLengthUnitNode(*heightUnit) : LinearUnit{"metre", 1.0});
 			}
 
 			std::string authority;
