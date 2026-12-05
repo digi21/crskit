@@ -138,6 +138,72 @@ TEST(GridFile, CompoundAlicanteHeightToWgs84UsesRednapGeoid)
 	EXPECT_GT(out[2], 30.0);  EXPECT_LT(out[2], 70.0);   // ellipsoidal height ~ geoid undulation
 }
 
+// ETRS89 / UTM zone 30N + Alicante height (EPSG 25830 + 5782) to ETRS89 geographic 3D (4937), WGS 84 geographic 3D (4979)
+// and ETRS89 geocentric (4936), and Alicante height to ETRS89 geographic 3D, all need the REDNAP geoid grid of EPSG
+// operation 9410. With the grid installed, the EPSG 4937 and 4979 results match within 1e-9 degrees for latitude and longitude
+// and 1e-6 m for ellipsoidal height; the EPSG 4936 result matches the conversion of the EPSG 4937 result within 1e-6 m per coordinate.
+TEST(GridFile, CompoundAlicanteHeightToGeographic3DAndGeocentricUseRednapGeoid)
+{
+	if (!IsGridFileInstalled("EGM08_REDNAP.txt"))
+		GTEST_SKIP() << "EGM08_REDNAP.txt not installed in the data directory";
+
+	auto const factory = GetCoordinateSystemAuthorityFactory();
+	auto const source = std::dynamic_pointer_cast<CoordinateSystem>(factory->CreateCompoundCoordinateSystem(25830, 5782));
+	auto const transform = [&](int targetCode)
+	{
+		return GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(source, factory->CreateCoordinateSystem(targetCode))
+			->GetMathTransform()->Transform(std::vector<double>{ 500000.0, 4400000.0, 0.0 });
+	};
+
+	auto const etrs89GeographicCoordinates = transform(4937);
+	auto const wgs84GeographicCoordinates = transform(4979);
+	ASSERT_EQ(3u, etrs89GeographicCoordinates.size());
+	EXPECT_NEAR(wgs84GeographicCoordinates[0], etrs89GeographicCoordinates[0], 1e-9);
+	EXPECT_NEAR(wgs84GeographicCoordinates[1], etrs89GeographicCoordinates[1], 1e-9);
+	EXPECT_NEAR(wgs84GeographicCoordinates[2], etrs89GeographicCoordinates[2], 1e-6);
+	EXPECT_GT(etrs89GeographicCoordinates[2], 30.0);
+	EXPECT_LT(etrs89GeographicCoordinates[2], 70.0);
+
+	auto const geocentricCoordinates = transform(4936);
+	auto const expectedGeocentricCoordinates = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(factory->CreateCoordinateSystem(4937), factory->CreateCoordinateSystem(4936))
+		->GetMathTransform()->Transform(etrs89GeographicCoordinates);
+	ASSERT_EQ(3u, geocentricCoordinates.size());
+	for (std::size_t coordinateIndex = 0; coordinateIndex < 3; ++coordinateIndex)
+		EXPECT_NEAR(expectedGeocentricCoordinates[coordinateIndex], geocentricCoordinates[coordinateIndex], 1e-6);
+
+	// Alicante height to ETRS89 geographic 3D receives and returns three coordinates in the axes of EPSG 4937: latitude,
+	// longitude and height.
+	auto const geographicCoordinatesFromAlicanteHeight = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(factory->CreateCoordinateSystem(5782), factory->CreateCoordinateSystem(4937))
+		->GetMathTransform()->Transform(std::vector<double>{ etrs89GeographicCoordinates[0], etrs89GeographicCoordinates[1], 0.0 });
+	ASSERT_EQ(3u, geographicCoordinatesFromAlicanteHeight.size());
+	EXPECT_NEAR(etrs89GeographicCoordinates[2], geographicCoordinatesFromAlicanteHeight[2], 1e-6);
+}
+
+// Without the REDNAP geoid grid in the data directory, creating a transformation from EPSG 25830 + 5782 to EPSG 4937, 4979 or 4936, or
+// from EPSG 5782 to EPSG 4937, throws GridFileNotFoundException with the grid file name and the EPSG operation that needs it.
+TEST(GridFile, CompoundAlicanteHeightWithoutTheRednapGridThrowsGridFileNotFoundException)
+{
+	TemporaryDataDirectory const directory{ "crskit_grid_rednap_missing" };
+
+	auto const factory = GetCoordinateSystemAuthorityFactory();
+	auto const compound = std::dynamic_pointer_cast<CoordinateSystem>(factory->CreateCompoundCoordinateSystem(25830, 5782));
+	std::vector<std::pair<std::shared_ptr<CoordinateSystem>, int>> const transformationCrsPairs{ { compound, 4937 }, { compound, 4979 }, { compound, 4936 }, { factory->CreateCoordinateSystem(5782), 4937 } };
+	for (auto const& [source, targetCode] : transformationCrsPairs)
+	{
+		try
+		{
+			static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(source, factory->CreateCoordinateSystem(targetCode)));
+			ADD_FAILURE() << source->GetName() << " to " << targetCode << ": expected GridFileNotFoundException";
+		}
+		catch (GridFileNotFoundException const& e)
+		{
+			EXPECT_EQ("EGM08_REDNAP.txt", e.gridFileName) << targetCode;
+			EXPECT_EQ(9410, e.operationCode) << targetCode;
+			EXPECT_NE(std::string::npos, std::string{ e.what() }.find("EGM08_REDNAP.txt")) << targetCode;
+		}
+	}
+}
+
 // The EGM2008 global geoid grids are named in the EPSG catalogue with or without the ".gz" download
 // suffix (e.g. "Und_min1x1_egm2008_isw=82_WGS84_TideFree"), and come in several arc-minute
 // resolutions. The loader must recognise all of these, deriving the grid size from the resolution in

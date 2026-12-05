@@ -248,6 +248,21 @@ def test_grid_files_are_found_with_the_search_of_the_transformation(tmp_path):
         crskit.init(EPSG_DATABASE)
 
 
+def test_a_missing_geoid_grid_raises_grid_file_not_found_error_with_the_file_name(tmp_path):
+    # ETRS89 / UTM zone 30N + Alicante height (EPSG 25830 + 5782) to ETRS89 and WGS 84 geographic 3D (4937, 4979) and to
+    # ETRS89 geocentric (4936) need the REDNAP geoid grid of EPSG operation 9410; the data directory is empty.
+    crskit.init(EPSG_DATABASE, tmp_path)
+    try:
+        for target_code in (4937, 4979, 4936):
+            with pytest.raises(crskit.GridFileNotFoundError) as exception_info:
+                crskit.transformation(crskit.compound_crs(25830, 5782), crskit.crs_from_epsg(target_code))
+            assert exception_info.value.grid_file == "EGM08_REDNAP.txt"
+            assert exception_info.value.operation_code == 9410
+            assert "EGM08_REDNAP.txt" in str(exception_info.value)
+    finally:
+        crskit.init(EPSG_DATABASE)
+
+
 def test_missing_grid_files_is_empty_for_norway_offshore_interpolation():
     # EPSG 1450 uses the method Norway Offshore Interpolation (EPSG 9620): its grid_files are names of operations.
     norway_offshore_operation = _candidate_operations(4230, 4326, 1633)[1450]
