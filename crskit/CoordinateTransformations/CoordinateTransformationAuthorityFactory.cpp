@@ -42,12 +42,26 @@ namespace CrsKit::Epsg
 		}
 
 		// Returns the geographic 2D CRS of the catalogue with the first two axes of a geographic 3D CRS, or geographicSystem
-		// when it is not three-dimensional.
-		auto CreateTwoDimensionalGeographicSystem(std::shared_ptr<GeographicCoordinateSystem> const& geographicSystem) -> std::shared_ptr<GeographicCoordinateSystem>
+		// when it is not three-dimensional. The geographic 2D CRS is the one whose base CRS is the geographic 3D CRS or, when
+		// the catalogue has none, such as for EPSG 7042 (ETRS89-FRA [RGF93 v1] with longitude first), the geographic 2D CRS of
+		// its datum. Throws TransformationNotFoundException when the catalogue has neither.
+		auto CreateTwoDimensionalGeographicSystem(std::shared_ptr<GeographicCoordinateSystem> const& geographicSystem, Epsg::IAuthorityProvider& provider) -> std::shared_ptr<GeographicCoordinateSystem>
 		{
 			if (3 != geographicSystem->GetDimension())
 				return geographicSystem;
-			return GetCoordinateSystemAuthorityFactory()->CreateGeographic2DSystemForGeographic3DSystem(geographicSystem->GetAuthorityCode(), geographicSystem->GetAxis(0), geographicSystem->GetAxis(1));
+
+			auto const code = CatalogueCode(*geographicSystem);
+			if (0 != provider.GetGeographic2DCrsCodeForGeographic3DCrs(code))
+				return GetCoordinateSystemAuthorityFactory()->CreateGeographic2DSystemForGeographic3DSystem(code, geographicSystem->GetAxis(0), geographicSystem->GetAxis(1));
+
+			auto const datumGeographic2DCode = provider.GetGeographicCrsCodeForDatum(provider.GetDatumCodeForCrs(code));
+			if (0 == datumGeographic2DCode)
+				throw TransformationNotFoundException(std::format("The catalogue has no geographic 2D coordinate system for the geographic 3D coordinate system {} ({}).", code, geographicSystem->GetName()));
+
+			auto geographic2D = GetCoordinateSystemAuthorityFactory()->CreateGeographicCoordinateSystem(datumGeographic2DCode);
+			geographic2D->SetAxis(0, geographicSystem->GetAxis(0));
+			geographic2D->SetAxis(1, geographicSystem->GetAxis(1));
+			return geographic2D;
 		}
 	}
 
@@ -388,21 +402,87 @@ namespace CrsKit::Epsg
 		// This query returns only "RGPF to WGS 84 (1)" and "RGPF to WGS 84 (2)". The operation lookup uses the geographic 2D
 		// equivalents of source and target; the transformation receives the coordinates of source and returns the coordinates
 		// of target, including the ellipsoidal height of a three-dimensional CRS.
-		auto const sourceForOperationLookup = CreateTwoDimensionalGeographicSystem(source);
-		auto const targetForOperationLookup = CreateTwoDimensionalGeographicSystem(target);
+		auto const sourceForOperationLookup = CreateTwoDimensionalGeographicSystem(source, *_provider);
+		auto const targetForOperationLookup = CreateTwoDimensionalGeographicSystem(target, *_provider);
 
-		// There is a datum change. We locate the best transformation:
-
-		auto transformations = _provider->OperationCodesToTransformSystemAtoB(
-			CatalogueCode(*sourceForOperationLookup),
-			CatalogueCode(*targetForOperationLookup));
-
-		if (0 == transformations.size())
+		// There is a datum change. We locate the best transformation. findOperations returns the operations from sourceCode to
+		// targetCode and false or, when there are none, the operations from targetCode to sourceCode and true.
+		auto const findOperations = [this](int sourceCode, int targetCode) -> std::pair<std::vector<CoordinateOperation>, bool>
 		{
-			transformations = _provider->OperationCodesToTransformSystemAtoB(
-				CatalogueCode(*targetForOperationLookup),
-				CatalogueCode(*sourceForOperationLookup));
+			if (auto operations = _provider->OperationCodesToTransformSystemAtoB(sourceCode, targetCode); !operations.empty())
+				return { std::move(operations), false };
+			return { _provider->OperationCodesToTransformSystemAtoB(targetCode, sourceCode), true };
+		};
 
+		auto const sourceLookupCode = CatalogueCode(*sourceForOperationLookup);
+		auto const targetLookupCode = CatalogueCode(*targetForOperationLookup);
+		auto [transformations, inverse] = findOperations(sourceLookupCode, targetLookupCode);
+
+		// A geographic CRS without operations to the other CRS, such as EPSG 7084 (ETRS89-FRA [RGF93 v1] with longitude
+		// first), takes the operations of the geographic 2D CRS of its datum in the catalogue. The transformation keeps the
+		// axes of source and target.
+		if (transformations.empty())
+		{
+			auto const findDatumGeographic2DCode = [this](int code)
+			{
+				auto const datumGeographic2DCode = _provider->GetGeographicCrsCodeForDatum(_provider->GetDatumCodeForCrs(code));
+				return 0 == datumGeographic2DCode ? code : datumGeographic2DCode;
+			};
+			auto const sourceDatumLookupCode = findDatumGeographic2DCode(sourceLookupCode);
+			auto const targetDatumLookupCode = findDatumGeographic2DCode(targetLookupCode);
+			if (sourceDatumLookupCode != sourceLookupCode || targetDatumLookupCode != targetLookupCode)
+				std::tie(transformations, inverse) = findOperations(sourceDatumLookupCode, targetDatumLookupCode);
+		}
+
+		if (transformations.empty())
+		{
+			// A geographic 2D CRS whose prime meridian is not Greenwich, such as EPSG 4807 (NTF (Paris)), reaches the other CRS
+			// through the CRS that a longitude rotation (EPSG method 9601) of the catalogue converts it to, such as EPSG 4275
+			// (NTF). Returns nullptr for any other CRS. Only geographic 2D CRSs have a prime meridian other than Greenwich in the
+			// catalogue.
+			// findLongitudeRotation returns the longitude rotation and the CRS it converts to, or nullptr and geographic.
+			auto const findLongitudeRotation = [this](std::shared_ptr<GeographicCoordinateSystem> const& geographic) -> std::pair<std::shared_ptr<CoordinateTransformation>, std::shared_ptr<GeographicCoordinateSystem>>
+			{
+				if (2 != geographic->GetDimension())
+					return { nullptr, geographic };
+				auto const operationCodes = _provider->LongitudeRotationOperationCodes(CatalogueCode(*geographic));
+				if (operationCodes.empty())
+					return { nullptr, geographic };
+				auto const greenwichGeographic = GetCoordinateSystemAuthorityFactory()->CreateGeographicCoordinateSystem(_provider->GetCoordinateOperationTargetCrs(operationCodes.front()));
+				return { CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(geographic, greenwichGeographic, operationCodes.front(), false), greenwichGeographic };
+			};
+
+			auto const [sourceLongitudeRotation, greenwichSource] = findLongitudeRotation(source);
+			auto const [targetLongitudeRotation, greenwichTarget] = findLongitudeRotation(target);
+			if (sourceLongitudeRotation || targetLongitudeRotation)
+			{
+
+				vector<shared_ptr<IMathTransform>> steps;
+				if (sourceLongitudeRotation)
+					steps.push_back(sourceLongitudeRotation->GetMathTransform());
+				steps.push_back(CreateCoordinateTransformBetweenGeographicSystems(greenwichSource, greenwichTarget, options)->GetMathTransform());
+				if (targetLongitudeRotation)
+					steps.push_back(targetLongitudeRotation->GetMathTransform()->GetInverse());
+				return make_shared<CoordinateTransformation>("", "", "", source, target, make_shared<ConcatenatedTransform>(steps));
+			}
+
+			auto const datumName = [](GeographicCoordinateSystem const& geographic)
+			{
+				auto const datum = dynamic_pointer_cast<BaseInfo>(geographic.GetHorizontalDatum());
+				return nullptr == datum ? std::string{} : datum->GetName();
+			};
+			throw TransformationNotFoundException(std::format(
+				"The catalogue has no coordinate operation between the datum '{}' of the coordinate system {} ({}) and the datum '{}' of the coordinate system {} ({}).",
+				datumName(*source),
+				source->GetAuthorityCode(),
+				source->GetName(),
+				datumName(*target),
+				target->GetAuthorityCode(),
+				target->GetName()));
+		}
+
+		if (inverse)
+		{
 			if (transformations.size() > 1)
 			{
 				if (nullptr == options.selectOperation)
@@ -415,21 +495,11 @@ namespace CrsKit::Epsg
 					true);
 			}
 
-			if (1 == transformations.size())
-			{
-				return CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
-					dynamic_pointer_cast<GeographicCoordinateSystem>(target),
-					dynamic_pointer_cast<GeographicCoordinateSystem>(source),
-					transformations[0].Code,
-					true);
-			}
-
-			throw TransformationNotFoundException(
-				std::format("No transformations were found between the coordinate system {} ({}) and the coordinate system {} ({}).",
-					source->GetAuthorityCode(),
-					source->GetName().c_str(),
-					target->GetAuthorityCode(),
-					target->GetName().c_str()));
+			return CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+				dynamic_pointer_cast<GeographicCoordinateSystem>(target),
+				dynamic_pointer_cast<GeographicCoordinateSystem>(source),
+				transformations[0].Code,
+				true);
 		}
 
 		if (transformations.size() > 1)
@@ -451,21 +521,11 @@ namespace CrsKit::Epsg
 				false);
 		}
 
-		if (transformations.size() == 1)
-		{
-			return CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
-				dynamic_pointer_cast<GeographicCoordinateSystem>(source),
-				dynamic_pointer_cast<GeographicCoordinateSystem>(target),
-				transformations[0].Code,
-				false);
-		}
-
-
-		throw TransformationNotFoundException(std::format("No transformations were found between the coordinate system {} ({}) and the coordinate system {} ({}).",
-			source->GetAuthorityCode(),
-			source->GetName().c_str(),
-			target->GetAuthorityCode(),
-			target->GetName().c_str()));
+		return CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			dynamic_pointer_cast<GeographicCoordinateSystem>(source),
+			dynamic_pointer_cast<GeographicCoordinateSystem>(target),
+			transformations[0].Code,
+			false);
 	}
 
 	auto CoordinateTransformationAuthorityFactory::CreateCoordinateTransformBetweenGeocentricSystems(std::shared_ptr<GeocentricCoordinateSystem> const& source, std::shared_ptr<GeocentricCoordinateSystem> const& target, CoordinateTransformationOptions const& options) const -> std::shared_ptr<CoordinateTransformation>
@@ -670,7 +730,7 @@ namespace CrsKit::Epsg
 			}
 
 			vector<shared_ptr<IMathTransform>> transformations;
-			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(s), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem())), options)->GetMathTransform());
+			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(s, *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options)->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
 			return make_shared<CoordinateTransformation>(
@@ -694,7 +754,7 @@ namespace CrsKit::Epsg
 			else
 			{
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
-				transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem())), CreateTwoDimensionalGeographicSystem(t), options)->GetMathTransform());
+				transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(t, *_provider), options)->GetMathTransform());
 			}
 
 			return make_shared<CoordinateTransformation>(
@@ -730,7 +790,7 @@ namespace CrsKit::Epsg
 
 			vector<shared_ptr<IMathTransform>> transformations;
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
-			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem())), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem())), options)->GetMathTransform());
+			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options)->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
 			return make_shared<CoordinateTransformation>(

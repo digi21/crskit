@@ -89,5 +89,9 @@ namespace CrsKit::Epsg
 				parameters.emplace_back(0, std::move(value));
 			return parameters;
 		}
+
+		// Codes of the non-deprecated longitude rotations (EPSG method 9601) whose source is the CRS crsCode, ordered by accuracy
+		// and code; for example 1763 and 1764, from NTF (Paris) (EPSG 4807) to NTF (EPSG 4275). Default: none.
+		[[nodiscard]] virtual auto LongitudeRotationOperationCodes([[maybe_unused]] int crsCode) -> std::vector<int> { return {}; }
 	};
 }

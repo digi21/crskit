@@ -209,10 +209,15 @@ TEST(GeographicToGeocentricDatumShift, Israel1993ToWgs84GeocentricWithoutSelectO
 }
 
 // The catalogue has no operation between Nouvelle Triangulation Française (NTF) with the Paris prime meridian (European
-// Petroleum Survey Group (EPSG) code 4807) and World Geodetic System 1984 (WGS 84; EPSG 4326), and the Clarke 1880 (Institut
-// géographique national, IGN) ellipsoid of NTF differs from the WGS 84 ellipsoid, so CreateFromCoordinateSystems throws
-// TransformationNotFoundException from EPSG 4807 to WGS 84 geocentric (EPSG 4978).
-TEST(GeographicToGeocentricDatumShift, NtfParisToWgs84GeocentricThrowsTransformationNotFoundException)
+// Petroleum Survey Group (EPSG) code 4807, latitude and longitude in grads) and World Geodetic System 1984 (WGS 84; EPSG 4326).
+// The transformation from EPSG 4807 to WGS 84 geocentric (EPSG 4978) goes through the longitude rotation to NTF (EPSG 4275),
+// whose longitude is measured from Greenwich, 2.5969213 grads west of Paris.
+TEST(GeographicToGeocentricDatumShift, NtfParisToWgs84GeocentricGoesThroughNtf)
 {
-	EXPECT_THROW(static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(4807), CreateCrs(4978))), TransformationNotFoundException);
+	constexpr double gradsPerDegree{ 400.0 / 360.0 };
+	auto const fromParis = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(4807), CreateCrs(4978))->GetMathTransform()->Transform({ 54.27, 0.5, 100.0 });
+	auto const fromGreenwich = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(4275), CreateCrs(4978))->GetMathTransform()->Transform({ 54.27 / gradsPerDegree, (0.5 + 2.5969213) / gradsPerDegree, 100.0 });
+	ASSERT_EQ(3u, fromParis.size());
+	for (std::size_t coordinateIndex = 0; coordinateIndex < 3; ++coordinateIndex)
+		EXPECT_NEAR(fromGreenwich[coordinateIndex], fromParis[coordinateIndex], 1e-6);
 }

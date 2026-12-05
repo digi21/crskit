@@ -2,8 +2,8 @@
 // (CRS) without a code of the European Petroleum Survey Group (EPSG) catalogue to a two-dimensional CRS. The first two
 // tests use European Datum 1950 (ED50) defined in Well-Known Text version 2 (WKT2) with latitude, longitude and
 // ellipsoidal height axes; for this source CRS, the transformation receives latitude and longitude and returns the
-// coordinates of the target CRS. For the geocentric source CRS of the third test, CreateFromCoordinateSystems throws
-// TransformationNotFoundException.
+// coordinates of the target CRS. For the geocentric source CRS of the third test, the transformation returns the projected
+// coordinates and the ellipsoidal height.
 
 #include "TestBase.h"
 
@@ -53,11 +53,16 @@ TEST(GeographicAndGeocentric3DWithoutCodeToHorizontal, Ed50ToEd50ReturnsLatitude
 	ExpectPointCoordinatesWithinTolerance(kEd50Point, CreateMathTransform(GetCoordinateSystemFactory()->CreateFromWkt(kEd50Geographic3DWkt), CreateEpsgCoordinateSystem(4230))->Transform(kEd50Point), 1e-12);
 }
 
-// CreateFromCoordinateSystems throws TransformationNotFoundException when asked to create a transformation from a
-// geocentric CRS without EPSG code to ED50 / UTM zone 30N (EPSG code 23030): the geocentric CRS has no horizontal component.
-TEST(GeographicAndGeocentric3DWithoutCodeToHorizontal, GeocentricWithoutCodeToProjectedThrowsTransformationNotFoundException)
+// The transformation from a geocentric CRS without EPSG code to ED50 / UTM zone 30N (EPSG code 23030) goes through ED50 (EPSG
+// code 4230), the base geographic CRS of EPSG 23030, and returns easting, northing and ellipsoidal height.
+TEST(GeographicAndGeocentric3DWithoutCodeToHorizontal, GeocentricWithoutCodeToProjectedGoesThroughTheBaseGeographicCrs)
 {
 	auto const geocentricSourceCoordinateSystem = GetCoordinateSystemFactory()->CreateFromWkt(
 		R"WKT(GEOCCS["ED50 geocentric",DATUM["European Datum 1950",SPHEROID["International 1924",6378388,297]],PRIMEM["Greenwich",0],UNIT["metre",1]])WKT");
-	EXPECT_THROW(static_cast<void>(CreateMathTransform(geocentricSourceCoordinateSystem, CreateEpsgCoordinateSystem(23030))), TransformationNotFoundException);
+	std::vector<double> const geocentricPoint{ 4886299.729795, -256080.117750, 4078118.084125 };
+
+	auto const geographicPoint = CreateMathTransform(geocentricSourceCoordinateSystem, CreateEpsgCoordinateSystem(4230))->Transform(geocentricPoint);
+	auto expectedPoint = CreateMathTransform(CreateEpsgCoordinateSystem(4230), CreateEpsgCoordinateSystem(23030))->Transform({ geographicPoint[0], geographicPoint[1] });
+	expectedPoint.push_back(geographicPoint[2]);
+	ExpectPointCoordinatesWithinTolerance(expectedPoint, CreateMathTransform(geocentricSourceCoordinateSystem, CreateEpsgCoordinateSystem(23030))->Transform(geocentricPoint), 1e-6);
 }

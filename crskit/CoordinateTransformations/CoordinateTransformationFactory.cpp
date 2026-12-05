@@ -653,6 +653,31 @@ namespace CrsKit::CoordinateTransformations
 				return make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mt);
 			}
 
+			// Between a geocentric and a projected CRS, the transformation goes through the base geographic CRS of the
+			// projected CRS. The projected coordinates carry the ellipsoidal height in metres as third coordinate, as the
+			// transformation between a geocentric and a geographic 2D CRS does.
+			auto const sourceProjected = dynamic_pointer_cast<ProjectedCoordinateSystem>(sourceCS);
+			auto const targetProjected = dynamic_pointer_cast<ProjectedCoordinateSystem>(targetCS);
+			if ((sourceGeocentric && targetProjected) || (sourceProjected && targetGeocentric))
+			{
+				auto const projected = sourceProjected ? sourceProjected : targetProjected;
+				auto const geocentricToGeographic = CreateFromCoordinateSystems(
+					sourceGeocentric ? sourceCS : targetCS,
+					dynamic_pointer_cast<GeographicCoordinateSystem>(projected->GetGeographicCoordinateSystem()),
+					options)->GetMathTransform();
+				auto const geographicToProjected = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{
+					Affine::TransformXyzToZxy(), make_shared<PassThrough>(1, CreateProjectionTransforms(projected)), Affine::TransformZxyToXyz() });
+
+				auto const geocentricToProjected = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ geocentricToGeographic, geographicToProjected });
+				auto const projectedToGeocentric = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ geographicToProjected->GetInverse(), geocentricToGeographic->GetInverse() });
+				geocentricToProjected->SetInverseTransformation(projectedToGeocentric);
+				projectedToGeocentric->SetInverseTransformation(geocentricToProjected);
+
+				auto const transformation = make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, sourceGeocentric ? geocentricToProjected : projectedToGeocentric);
+				transformation->SetInverseMathTransform(sourceGeocentric ? projectedToGeocentric : geocentricToProjected);
+				return transformation;
+			}
+
 			// The transformation goes through the geographic 3D CRS of the geocentric datum (the source datum for two geocentric
 			// CRSs) in two cases:
 			// - Between two geocentric coordinate reference systems (CRSs), at least one of them without a code of the European
