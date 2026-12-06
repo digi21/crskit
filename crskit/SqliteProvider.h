@@ -715,6 +715,27 @@ namespace CrsKit::Epsg
 			return operationCodes;
 		}
 
+		auto IsDatumInDatumEnsemble(int datumCode, int datumEnsembleCode) -> bool override
+		{
+			if (datumCode == datumEnsembleCode)
+				return true;
+
+			Stmt const stmt{ _db.get(), std::format(
+				"SELECT 1 FROM epsg_datumensemblemember WHERE DATUM_ENSEMBLE_CODE={1} AND DATUM_CODE={0} "
+				"UNION ALL SELECT 1 FROM epsg_datum d WHERE d.DATUM_CODE={0} AND d.CONVENTIONAL_RS_CODE IN "
+				"(SELECT m.CONVENTIONAL_RS_CODE FROM epsg_datum m JOIN epsg_datumensemblemember e ON e.DATUM_CODE=m.DATUM_CODE "
+				"WHERE e.DATUM_ENSEMBLE_CODE={1} AND m.CONVENTIONAL_RS_CODE IS NOT NULL) LIMIT 1", datumCode, datumEnsembleCode) };
+			return stmt.Step();
+		}
+
+		auto GetDatumEnsembleAccuracy(int datumEnsembleCode) -> std::optional<double> override
+		{
+			Stmt const stmt{ _db.get(), std::format("SELECT ENSEMBLE_ACCURACY FROM epsg_datumensemble WHERE DATUM_ENSEMBLE_CODE={}", datumEnsembleCode) };
+			if (!stmt.Step() || SQLITE_NULL == sqlite3_column_type(stmt, 0))
+				return std::nullopt;
+			return sqlite3_column_double(stmt, 0);
+		}
+
 		auto GeographicToVerticalOperationCodes(int verticalTargetSystem) -> std::vector<CoordinateTransformations::CoordinateOperation> override
 		{
 			std::vector<CoordinateTransformations::CoordinateOperation> operations;

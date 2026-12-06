@@ -270,6 +270,21 @@ def test_missing_grid_files_is_empty_for_norway_offshore_interpolation():
     assert crskit.missing_grid_files(norway_offshore_operation) == []
 
 
+def test_a_national_realization_of_etrs89_converts_to_etrs89_geocentric_without_shift():
+    # The catalogue has no operation between ETRS89-ESP [REGENTE] (EPSG 11130) and ETRS89 (EPSG 4937); both datums belong
+    # to the ETRS89 datum ensemble, so EPSG 11130 gives the same geocentric coordinates as EPSG 4937.
+    point = [40.4168, -3.7038, 650.0]
+    expected = crskit.transformation(crskit.crs_from_epsg(4937), crskit.crs_from_epsg(4936)).transform(point)
+    transformation = crskit.transformation(crskit.crs_from_epsg(11130), crskit.crs_from_epsg(4936))
+    assert transformation.transform(point) == pytest.approx(expected, abs=1e-6)
+
+
+def test_nad83_realizations_without_operation_raise_transformation_not_found():
+    # NAD83(PA11) (EPSG 6322) and NAD83(2011) (EPSG 6318): no operation and no datum ensemble.
+    with pytest.raises(crskit.TransformationNotFoundError):
+        crskit.transformation(crskit.crs_from_epsg(6322), crskit.crs_from_epsg(6318))
+
+
 class TestNumPy:
     """transform_points() is the bulk path: one crossing of the boundary for N points."""
 

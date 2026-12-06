@@ -20,6 +20,8 @@
 #include "CoordinateOperation.h"
 #include "Passthrough.h"
 
+#include <array>
+
 using namespace CrsKit::CoordinateSystems;
 using namespace CrsKit::CoordinateTransformations;
 using namespace CrsKit::CoordinateTransformations::Algorithms;
@@ -63,6 +65,46 @@ namespace CrsKit::Epsg
 			geographic2D->SetAxis(1, geographicSystem->GetAxis(1));
 			return geographic2D;
 		}
+
+		// EPSG codes of the datum ensembles whose realizations crskit joins with a null transformation when the catalogue has no
+		// coordinate operation between them: European Terrestrial Reference System 1989 (ETRS89) and World Geodetic System 1984
+		// (WGS 84).
+		constexpr std::array kDatumEnsembleCodesWithNullTransformation{ 6258, 6326 };
+
+		// Returns the null transformation between source and target when the datums of both coordinate reference systems (CRSs)
+		// belong to the same datum ensemble of kDatumEnsembleCodesWithNullTransformation; nullptr otherwise. The transformation
+		// converts only the axes and units of the CRSs. Its remarks state the accuracy of the datum ensemble.
+		template <typename CoordinateSystemType>
+		auto CreateNullTransformationIfSameDatumEnsemble(Epsg::IAuthorityProvider& provider, std::shared_ptr<CoordinateSystemType> const& source, std::shared_ptr<CoordinateSystemType> const& target) -> std::shared_ptr<CoordinateTransformation>
+		{
+			auto const sourceDatumCode = provider.GetDatumCodeForCrs(CatalogueCode(*source));
+			auto const targetDatumCode = provider.GetDatumCodeForCrs(CatalogueCode(*target));
+			if (0 == sourceDatumCode || 0 == targetDatumCode)
+				return nullptr;
+
+			auto const datumEnsembleCode = std::ranges::find_if(kDatumEnsembleCodesWithNullTransformation, [&](int code)
+			{
+				return provider.IsDatumInDatumEnsemble(sourceDatumCode, code) && provider.IsDatumInDatumEnsemble(targetDatumCode, code);
+			});
+			if (kDatumEnsembleCodesWithNullTransformation.end() == datumEnsembleCode)
+				return nullptr;
+
+			auto const accuracy = provider.GetDatumEnsembleAccuracy(*datumEnsembleCode);
+			auto const name = std::format("{} to {} (null transformation within {})", provider.GetDatumName(sourceDatumCode), provider.GetDatumName(targetDatumCode), provider.GetDatumName(*datumEnsembleCode));
+			auto const remarks = std::format("The catalogue has no coordinate operation between these two realizations of the datum ensemble {} (EPSG {}); the coordinates are not shifted. Accuracy of the datum ensemble: {}.",
+				provider.GetDatumName(*datumEnsembleCode), *datumEnsembleCode, accuracy ? std::format("{} m", *accuracy) : std::string{ "not stated" });
+			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(name, remarks, "", source, target, nullptr, false);
+		}
+	}
+
+	auto CoordinateTransformationAuthorityFactory::CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<GeographicCoordinateSystem> const& source, std::shared_ptr<GeographicCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformation>
+	{
+		return CreateNullTransformationIfSameDatumEnsemble(*_provider, source, target);
+	}
+
+	auto CoordinateTransformationAuthorityFactory::CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<GeocentricCoordinateSystem> const& source, std::shared_ptr<GeocentricCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformation>
+	{
+		return CreateNullTransformationIfSameDatumEnsemble(*_provider, source, target);
 	}
 
 	CoordinateTransformationAuthorityFactory::CoordinateTransformationAuthorityFactory(std::shared_ptr<Epsg::IAuthorityProvider> const& authorityProvider)
@@ -466,6 +508,9 @@ namespace CrsKit::Epsg
 				return make_shared<CoordinateTransformation>("", "", "", source, target, make_shared<ConcatenatedTransform>(steps));
 			}
 
+			if (auto const nullTransformation = CreateNullTransformationWithinDatumEnsemble(source, target))
+				return nullTransformation;
+
 			auto const datumName = [](GeographicCoordinateSystem const& geographic)
 			{
 				auto const datum = dynamic_pointer_cast<BaseInfo>(geographic.GetHorizontalDatum());
@@ -543,6 +588,9 @@ namespace CrsKit::Epsg
 
 			if (0 == transformations.size())
 			{
+				if (auto const nullTransformation = CreateNullTransformationWithinDatumEnsemble(source, target))
+					return nullTransformation;
+
 				throw TransformationNotFoundException(
 					std::format("No transformations were found between the coordinate system {} ({}) and the coordinate system {} ({}).",
 						source->GetAuthorityCode(),

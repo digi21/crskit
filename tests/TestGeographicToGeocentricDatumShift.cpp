@@ -143,21 +143,11 @@ TEST(GeographicToGeocentricDatumShift, Ed50TwoDimensionalToWgs84GeocentricCallsS
 
 // World Geodetic System 1984 (WGS 84), realization G1762, geographic 3D (European Petroleum Survey Group (EPSG) code 7665)
 // and WGS 84 geocentric (EPSG 4978) have different datums and the catalogue has no operation between EPSG 7665 and EPSG
-// 4979. CreateFromCoordinateSystems throws TransformationNotFoundException naming both datums, although both have the WGS
-// 84 ellipsoid and the Greenwich meridian.
-TEST(GeographicToGeocentricDatumShift, Wgs84RealizationToWgs84GeocentricThrowsTransformationNotFoundException)
+// 4979. Both datums belong to the WGS 84 datum ensemble, so the transformation applies the null transformation within the
+// ensemble and converts with the WGS 84 ellipsoid.
+TEST(GeographicToGeocentricDatumShift, Wgs84RealizationToWgs84GeocentricUsesNullTransformationWithinDatumEnsemble)
 {
-	try
-	{
-		static_cast<void>(Transform(CreateCrs(7665), CreateCrs(4978), kEd50Point));
-		FAIL() << "expected TransformationNotFoundException";
-	}
-	catch (TransformationNotFoundException const& exception)
-	{
-		std::string const message{ exception.what() };
-		EXPECT_NE(std::string::npos, message.find("World Geodetic System 1984 (G1762)")) << message;
-		EXPECT_NE(std::string::npos, message.find("World Geodetic System 1984 ensemble")) << message;
-	}
+	ExpectPointCoordinatesWithinTolerances({ 4886078.813811, -256068.540034, 4078049.850961 }, Transform(CreateCrs(7665), CreateCrs(4978), kEd50Point), kGeocentricTolerances);
 }
 
 // European Terrestrial Reference System 1989 (ETRS89) defined in Well-Known Text version 1 with the datum name D_ETRS_1989
@@ -186,16 +176,18 @@ TEST(GeographicToGeocentricDatumShift, Ed50WithoutTowgs84ToGeocentricWithDatumNa
 
 // The catalogue has no operation between International Terrestrial Reference Frame 2014 (ITRF2014; European Petroleum
 // Survey Group (EPSG) code 7912) and World Geodetic System 1984 (WGS 84; EPSG 4979). CreateFromCoordinateSystems throws
-// TransformationNotFoundException from EPSG 7912 to WGS 84 geocentric (EPSG 4978), although the semi-minor axes of the
-// Geodetic Reference System 1980 (GRS 1980) ellipsoid of ITRF2014 and of the WGS 84 ellipsoid differ by 0.105 millimetres.
+// TransformationNotFoundException when asked to create a transformation from EPSG 7912 to WGS 84 geocentric (EPSG 4978),
+// although the semi-minor axes of the Geodetic Reference System 1980 (GRS 1980) ellipsoid of ITRF2014 and of the WGS 84
+// ellipsoid differ by 0.105 millimetres.
 TEST(GeographicToGeocentricDatumShift, Itrf2014ToWgs84GeocentricThrowsTransformationNotFoundException)
 {
 	EXPECT_THROW(static_cast<void>(GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(CreateCrs(7912), CreateCrs(4978))), TransformationNotFoundException);
 }
 
 // The catalogue has no operation from NAD83(PA11) (EPSG 6321), NAD83(CSRS)v2 (8235), NAD83(CSRS)v8 (10413) and ONGD17
-// (9293) to WGS 84 (EPSG 4979), only to other realizations of WGS 84. CreateFromCoordinateSystems throws
-// TransformationNotFoundException, not MultipleTransformationsFoundException, to WGS 84 geocentric (EPSG 4978).
+// (9293) to WGS 84 (EPSG 4979), only to other realizations of WGS 84. When asked to create a transformation from EPSG 6321,
+// 8235, 10413 or 9293 to WGS 84 geocentric (EPSG 4978), CreateFromCoordinateSystems throws TransformationNotFoundException
+// rather than MultipleTransformationsFoundException.
 TEST(GeographicToGeocentricDatumShift, RealizationsWithoutOperationToWgs84ThrowTransformationNotFoundException)
 {
 	for (auto const geographicCode : { 6321, 8235, 10413, 9293 })
@@ -240,7 +232,7 @@ TEST(GeographicToGeocentricDatumShift, Israel1993ToWgs84GeocentricWithoutSelectO
 // The catalogue has no operation between Nouvelle Triangulation Française (NTF) with the Paris prime meridian (European
 // Petroleum Survey Group (EPSG) code 4807, latitude and longitude in grads) and World Geodetic System 1984 (WGS 84; EPSG 4326).
 // The transformation from EPSG 4807 to WGS 84 geocentric (EPSG 4978) goes through the longitude rotation to NTF (EPSG 4275),
-// whose longitude is measured from Greenwich, 2.5969213 grads west of Paris.
+// which measures longitude from Greenwich. The Greenwich meridian is 2.5969213 grads west of the Paris meridian.
 TEST(GeographicToGeocentricDatumShift, NtfParisToWgs84GeocentricGoesThroughNtf)
 {
 	constexpr double gradsPerDegree{ 400.0 / 360.0 };

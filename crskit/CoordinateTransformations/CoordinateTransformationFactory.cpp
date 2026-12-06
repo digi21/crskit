@@ -975,8 +975,10 @@ namespace CrsKit::CoordinateTransformations
 		// CreateGeographicSystemOfGeocentricDatum returns, and converts between that CRS and geocentric. For a geographic 2D
 		// CRS, the datum shift uses the geographic 3D CRS of the catalogue for the same datum when FindGeographicSystem3D
 		// returns one with the same angular unit; otherwise the datum shift transforms latitude and longitude and returns the
-		// third coordinate, the ellipsoidal height, unchanged. When the catalogue has no datum shift, the function throws
-		// TransformationNotFoundException naming sourceCS, targetCS and the datums; it propagates
+		// third coordinate, the ellipsoidal height, unchanged. When the catalogue has no datum shift, the authority factory
+		// returns the null transformation between two realizations of the ETRS89 or WGS 84 datum ensemble and throws
+		// TransformationNotFoundException for any other pair of datums; this function then throws
+		// TransformationNotFoundException naming sourceCS, targetCS and the datums. It propagates
 		// MultipleTransformationsFoundException, which reports several datum shifts without selectOperation.
 		auto CreateTransformBetweenGeographicAndGeocentricSystemsOfDifferentDatums(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, std::shared_ptr<GeographicCoordinateSystem> const& geographic, std::shared_ptr<GeocentricCoordinateSystem> const& geocentric, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 		{

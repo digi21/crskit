@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -93,5 +94,14 @@ namespace CrsKit::Epsg
 		// Codes of the non-deprecated longitude rotations (EPSG method 9601) whose source is the CRS crsCode, ordered by accuracy
 		// and code; for example 1763 and 1764, from NTF (Paris) (EPSG 4807) to NTF (EPSG 4275). Default: none.
 		[[nodiscard]] virtual auto LongitudeRotationOperationCodes([[maybe_unused]] int crsCode) -> std::vector<int> { return {}; }
+
+		// True when the datum datumCode is the datum ensemble datumEnsembleCode, one of its members, or a datum whose conventional
+		// reference system is the conventional reference system of a member; for example ETRS89-ESP [REGENTE] (EPSG 1441) in the
+		// European Terrestrial Reference System 1989 (ETRS89) ensemble (EPSG 6258). Default: datumCode equals datumEnsembleCode.
+		[[nodiscard]] virtual auto IsDatumInDatumEnsemble(int datumCode, int datumEnsembleCode) -> bool { return datumCode == datumEnsembleCode; }
+
+		// Accuracy of the datum ensemble datumEnsembleCode in metres (EPSG ENSEMBLE_ACCURACY); std::nullopt when the catalogue has
+		// no datum ensemble with that code or states no accuracy. Default: std::nullopt.
+		[[nodiscard]] virtual auto GetDatumEnsembleAccuracy([[maybe_unused]] int datumEnsembleCode) -> std::optional<double> { return std::nullopt; }
 	};
 }
