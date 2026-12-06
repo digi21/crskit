@@ -52,5 +52,13 @@ namespace CrsKit
 		DelegateDetectedMultipleCoordinateOperations selectOperation{};
 		// How to read the rotations of a WKT TOWGS84 when no EPSG operation applies (Bursa-Wolf fallback).
 		Towgs84RotationConvention towgs84RotationConvention{ Towgs84RotationConvention::PositionVector };
+		// False: a transformation to a vertical CRS, or from a geocentric or vertical CRS to a two-dimensional CRS, returns three
+		// coordinates, because its inverse needs the latitude and longitude or the ellipsoidal height. True: the transformation
+		// returns one coordinate per dimension of the target CRS. To a vertical CRS it returns only the height, and requesting its
+		// inverse with IMathTransform::GetInverse() throws OperationNotSupportedException; to a two-dimensional CRS it returns the
+		// first two coordinates, and its inverse inserts an ellipsoidal height of 0 metres before the inverse of the
+		// three-coordinate transformation.
+		// CoordinateTransformationFactory::CreateFromCoordinateSystems and CreateFromVerticalCoordinateSystems read it.
+		bool trimOutputToTargetDimension{ false };
 	};
 }

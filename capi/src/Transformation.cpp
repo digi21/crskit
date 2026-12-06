@@ -61,6 +61,72 @@ namespace
 			handle.inverseStatus = StatusOfCurrentException(handle.inverseErrorMessage);
 		}
 	}
+
+	// Body of crskit_transformation_create and crskit_transformation_create_with_options. The caller holds the library mutex.
+	auto CreateTransformationHandle(LibraryState& state, crskit_crs const* source, crskit_crs const* target, int32_t operationEpsgCode,
+		bool trimOutputToTargetDimension, crskit_transformation** transformation) -> crskit_status
+	{
+		RequireNotNull(transformation, "transformation");
+		*transformation = nullptr;
+		RequireNotNull(source, "source");
+		RequireNotNull(target, "target");
+		if (operationEpsgCode < 0)
+			ThrowInvalidArgument(std::format("operation_epsg_code is {}; it must be 0 or an EPSG code.", operationEpsgCode));
+		RequireInitialized(state);
+
+		auto const candidates = ListCandidateOperations(state, *source, *target);
+		auto const notApplicable = [&]
+		{
+			return ApiError{ CRSKIT_E_OPERATION_NOT_APPLICABLE, std::format("The EPSG operation {} does not join '{}' and '{}'.",
+				operationEpsgCode, source->crs->GetName(), target->crs->GetName()) };
+		};
+
+		CoordinateTransformationOptions options;
+		options.trimOutputToTargetDimension = trimOutputToTargetDimension;
+		std::optional<int> selectedCode;
+		if (0 != operationEpsgCode)
+		{
+			if (!ContainsOperation(candidates, operationEpsgCode))
+				throw notApplicable();
+			options.selectOperation = [&](std::string const&, std::string const&, std::vector<CoordinateOperation> const& operations) -> int
+			{
+				if (!ContainsOperation(operations, operationEpsgCode))
+					throw notApplicable();
+				selectedCode = operationEpsgCode;
+				return operationEpsgCode;
+			};
+		}
+
+		auto created = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(source->crs, target->crs, options);
+		if (nullptr == created)
+			throw TransformationNotFoundException{ std::format("No transformation from '{}' to '{}' was found.", source->crs->GetName(), target->crs->GetName()) };
+
+		auto usedCode = selectedCode.value_or(0);
+		if (0 == usedCode)
+			usedCode = ParseOperationCode(created->GetAuthorityCode());
+		if (0 == usedCode && 1 == candidates.size())
+			usedCode = candidates[0].Code;
+		if (0 != operationEpsgCode && usedCode != operationEpsgCode)
+			throw notApplicable();
+
+		auto handle = std::make_unique<crskit_transformation>();
+		handle->source = source->crs;
+		handle->target = target->crs;
+		handle->coordinateTransformation = created;
+		handle->mathTransform = created->GetMathTransform();
+		ComputeInverseTransformAndStoreFailure(*handle);
+
+		auto& info = handle->info;
+		info.struct_size = sizeof(crskit_transformation_info);
+		info.source_dimension = handle->mathTransform->GetSourceDimension();
+		info.target_dimension = handle->mathTransform->GetTargetDimension();
+		info.operation_epsg_code = usedCode;
+		info.is_identity = handle->mathTransform->GetIsIdentity() ? 1 : 0;
+		info.accuracy = created->GetAccuracy().value_or(kNaN);
+
+		*transformation = handle.release();
+		return CRSKIT_OK;
+	}
 }
 
 extern "C"
@@ -136,65 +202,19 @@ extern "C"
 	{
 		return InvokeUnderLibraryMutexAndConvertExceptionsToStatus([&](LibraryState& state)
 		{
+			return CreateTransformationHandle(state, source, target, operation_epsg_code, false, transformation);
+		});
+	}
+
+	CRSKIT_C_API crskit_status crskit_transformation_create_with_options(const crskit_crs* source, const crskit_crs* target,
+		const crskit_transformation_options* options, crskit_transformation** transformation) noexcept
+	{
+		return InvokeUnderLibraryMutexAndConvertExceptionsToStatus([&](LibraryState& state)
+		{
 			RequireNotNull(transformation, "transformation");
 			*transformation = nullptr;
-			RequireNotNull(source, "source");
-			RequireNotNull(target, "target");
-			if (operation_epsg_code < 0)
-				ThrowInvalidArgument(std::format("operation_epsg_code is {}; it must be 0 or an EPSG code.", operation_epsg_code));
-			RequireInitialized(state);
-
-			auto const candidates = ListCandidateOperations(state, *source, *target);
-			auto const notApplicable = [&]
-			{
-				return ApiError{ CRSKIT_E_OPERATION_NOT_APPLICABLE, std::format("The EPSG operation {} does not join '{}' and '{}'.",
-					operation_epsg_code, source->crs->GetName(), target->crs->GetName()) };
-			};
-
-			CoordinateTransformationOptions options;
-			std::optional<int> selectedCode;
-			if (0 != operation_epsg_code)
-			{
-				if (!ContainsOperation(candidates, operation_epsg_code))
-					throw notApplicable();
-				options.selectOperation = [&](std::string const&, std::string const&, std::vector<CoordinateOperation> const& operations) -> int
-				{
-					if (!ContainsOperation(operations, operation_epsg_code))
-						throw notApplicable();
-					selectedCode = operation_epsg_code;
-					return operation_epsg_code;
-				};
-			}
-
-			auto created = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(source->crs, target->crs, options);
-			if (nullptr == created)
-				throw TransformationNotFoundException{ std::format("No transformation from '{}' to '{}' was found.", source->crs->GetName(), target->crs->GetName()) };
-
-			auto usedCode = selectedCode.value_or(0);
-			if (0 == usedCode)
-				usedCode = ParseOperationCode(created->GetAuthorityCode());
-			if (0 == usedCode && 1 == candidates.size())
-				usedCode = candidates[0].Code;
-			if (0 != operation_epsg_code && usedCode != operation_epsg_code)
-				throw notApplicable();
-
-			auto handle = std::make_unique<crskit_transformation>();
-			handle->source = source->crs;
-			handle->target = target->crs;
-			handle->coordinateTransformation = created;
-			handle->mathTransform = created->GetMathTransform();
-			ComputeInverseTransformAndStoreFailure(*handle);
-
-			auto& info = handle->info;
-			info.struct_size = sizeof(crskit_transformation_info);
-			info.source_dimension = handle->mathTransform->GetSourceDimension();
-			info.target_dimension = handle->mathTransform->GetTargetDimension();
-			info.operation_epsg_code = usedCode;
-			info.is_identity = handle->mathTransform->GetIsIdentity() ? 1 : 0;
-			info.accuracy = created->GetAccuracy().value_or(kNaN);
-
-			*transformation = handle.release();
-			return CRSKIT_OK;
+			auto const values = nullptr == options ? crskit_transformation_options{} : ReadInputStructure(options, "options");
+			return CreateTransformationHandle(state, source, target, values.operation_epsg_code, 0 != values.trim_output_to_target_dimension, transformation);
 		});
 	}
 

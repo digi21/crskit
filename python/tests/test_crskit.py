@@ -308,6 +308,29 @@ def test_accuracy_of_a_towgs84_datum_shift_is_unknown():
     assert crskit.transformation(ed50, wgs84).accuracy is None
 
 
+def test_trim_output_to_target_dimension_returns_latitude_and_longitude_from_geocentric():
+    # ETRS89 geocentric (EPSG 4936) to ETRS89 geographic 2D (EPSG 4258): 40 degrees north, 3 degrees west, height 0 metres.
+    geocentric, geographic = crskit.crs_from_epsg(4936), crskit.crs_from_epsg(4258)
+    point = [4886002.3144, -256064.5309, 4077985.5721]
+    assert crskit.transformation(geocentric, geographic).target_dimension == 3
+    trimmed = crskit.transformation(geocentric, geographic, trim_output_to_target_dimension=True)
+    assert trimmed.target_dimension == 2
+    assert trimmed.transform(point) == pytest.approx([40.0, -3.0], abs=1e-6)
+
+
+def test_trim_output_to_target_dimension_returns_only_the_height_for_a_vertical_target():
+    # ETRS89 geographic 3D (EPSG 4937) to Alicante height (EPSG 5782) through the REDNAP geoid (EPSG 9410).
+    source, target = crskit.crs_from_epsg(4937), crskit.crs_from_epsg(5782)
+    try:
+        untrimmed = crskit.transformation(source, target)
+    except crskit.GridFileNotFoundError:
+        pytest.skip("EGM08_REDNAP.txt not installed in the data directory")
+    trimmed = crskit.transformation(source, target, trim_output_to_target_dimension=True)
+    point = [40.4168, -3.7038, 700.0]
+    assert trimmed.target_dimension == 1
+    assert trimmed.transform(point) == pytest.approx([untrimmed.transform(point)[2]])
+
+
 def test_nad83_realizations_without_operation_raise_transformation_not_found():
     # NAD83(PA11) (EPSG 6322) and NAD83(2011) (EPSG 6318): no operation and no datum ensemble.
     with pytest.raises(crskit.TransformationNotFoundError):

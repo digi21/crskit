@@ -266,9 +266,15 @@ def transformation(
     *,
     select_operation: SelectOperation | None = None,
     unknown_crs_policy: UnknownCrsPolicy = ...,
+    trim_output_to_target_dimension: bool = False,
 ) -> Transformation:
     """The transformation from one coordinate reference system to another.
 
     When EPSG defines several operations between the two systems, select_operation chooses; without
     it, transformation() raises MultipleTransformationsFoundError, a subclass of TransformationNotFoundError.
+
+    With trim_output_to_target_dimension=False, a transformation to a vertical system, or from a
+    geocentric or vertical system to a 2D system, returns three coordinates. With
+    trim_output_to_target_dimension=True it returns one coordinate per dimension of the target system:
+    only the height for a vertical target, the first two coordinates for a 2D target.
     """

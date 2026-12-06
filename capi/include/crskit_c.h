@@ -11,7 +11,7 @@
      buffer. buffer may be NULL when buffer_size is 0.
    - Structures: every structure starts with struct_size, which the caller sets before the call. The minimum size of a
      structure is its size in the application binary interface (ABI) version that introduced it, sizeof(the structure) of
-     this header: ABI 1.0, or 1.1 for crskit_catalog_entry. A struct_size below it makes the function return
+     this header: ABI 1.0, 1.1 for crskit_catalog_entry, or 1.2 for crskit_transformation_options. A struct_size below it makes the function return
      CRSKIT_E_INVALID_ARGUMENT, without writing to the structure. A later minor version appends fields at the end
      of a structure and does not change or move the existing ones. A client compiled with a later header sets struct_size
      to its larger sizeof.
@@ -22,7 +22,8 @@
      modified. In crskit_list_operations and crskit_catalog_list, the stride between items is the struct_size of the first
      item as given by the caller, a multiple of the alignment of the structure; the function writes each item as above,
      sets the struct_size of each item to the bytes it wrote there, and never writes beyond the stride of an item.
-       Input structures (crskit_projection_parameters in crskit_crs_create_projected, crskit_ntv2_limits): the function
+       Input structures (crskit_projection_parameters in crskit_crs_create_projected, crskit_ntv2_limits,
+     crskit_transformation_options): the function
      reads only the first min(struct_size, sizeof(the structure in the library)) bytes and ignores the bytes after them. A
      field that a later version adds and that lies beyond struct_size takes its default value, which that version documents.
    - Handles: on CRSKIT_OK, each *_create* function assigns a caller-owned handle to its output parameter. Release the
@@ -66,7 +67,7 @@ extern "C" {
 #endif
 
 #define CRSKIT_C_ABI_VERSION_MAJOR 1
-#define CRSKIT_C_ABI_VERSION_MINOR 1
+#define CRSKIT_C_ABI_VERSION_MINOR 2
 
 /* ---- Status codes ---------------------------------------------------------------------------------------------------- */
 typedef int32_t crskit_status;
@@ -104,8 +105,8 @@ CRSKIT_C_API crskit_status crskit_get_library_version(char* buffer, size_t buffe
    grid_directory_path is NULL, grid files are looked up in the directory containing the EPSG database). When the
    environment variable DIGI21_EPSG_SQLITE is set and not empty, its value replaces epsg_database_path, which may then be
    NULL. Call once, before the functions that use the database: crskit_get_epsg_version, crskit_crs_*,
-   crskit_find_geographic_crs_by_ellipsoid, crskit_catalog_*, crskit_list_operations, crskit_operation_* and
-   crskit_transformation_create.
+   crskit_find_geographic_crs_by_ellipsoid, crskit_catalog_*, crskit_list_operations, crskit_operation_*,
+   crskit_transformation_create and crskit_transformation_create_with_options.
    Those functions return CRSKIT_E_NOT_INITIALIZED before a successful call. A call after a successful one returns
    CRSKIT_E_ALREADY_INITIALIZED; a failed call can be repeated. */
 CRSKIT_C_API crskit_status crskit_initialize(const char* epsg_database_path, const char* grid_directory_path) CRSKIT_C_NOEXCEPT;
@@ -285,6 +286,23 @@ CRSKIT_C_API crskit_status crskit_operation_get_area_of_use_name(int32_t operati
    among the candidates of crskit_list_operations returns CRSKIT_E_OPERATION_NOT_APPLICABLE. */
 CRSKIT_C_API crskit_status crskit_transformation_create(const crskit_crs* source, const crskit_crs* target,
     int32_t operation_epsg_code, crskit_transformation** transformation) CRSKIT_C_NOEXCEPT;
+
+/* ABI 1.2. Input structure of crskit_transformation_create_with_options; see Structures. */
+typedef struct crskit_transformation_options {
+    uint32_t struct_size;                 /* input: at least sizeof(crskit_transformation_options) of ABI 1.2 */
+    int32_t  operation_epsg_code;         /* as in crskit_transformation_create */
+    int32_t  trim_output_to_target_dimension; /* 0: a transformation to a vertical CRS, or from a geocentric or vertical CRS to
+                                             a 2D CRS, returns 3 values per point, as crskit_transformation_create. Not 0: it
+                                             returns as many values as the target CRS has dimensions; to a vertical CRS only the
+                                             height, and crskit_transformation_create_inverse returns CRSKIT_E_NOT_SUPPORTED;
+                                             to a 2D CRS the first two values, and the inverse inserts an ellipsoidal height of
+                                             0 metres. */
+} crskit_transformation_options;
+
+/* ABI 1.2. crskit_transformation_create with options; options NULL gives the same result as crskit_transformation_create
+   with operation_epsg_code 0. */
+CRSKIT_C_API crskit_status crskit_transformation_create_with_options(const crskit_crs* source, const crskit_crs* target,
+    const crskit_transformation_options* options, crskit_transformation** transformation) CRSKIT_C_NOEXCEPT;
 
 typedef struct crskit_transformation_info {
     uint32_t struct_size;

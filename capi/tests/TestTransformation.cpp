@@ -316,6 +316,47 @@ TEST(CApiTransformation, NullTransformationWithinTheEtrs89EnsembleHasTheEnsemble
 	EXPECT_DOUBLE_EQ(0.1, TransformationInfo(inverse.get()).accuracy);
 }
 
+// ETRS89 geocentric (EPSG 4936) to ETRS89 geographic 2D (EPSG 4258) returns three values per point without options and two
+// with trim_output_to_target_dimension; the inverse of the trimmed transformation inserts an ellipsoidal height of 0 metres.
+TEST(CApiTransformation, TrimOutputToTwoDimensionalTarget)
+{
+	auto const geocentric = CreateFromEpsg(4936);
+	auto const geographic = CreateFromEpsg(4258);
+	EXPECT_EQ(3, TransformationInfo(CreateTransformation(geocentric.get(), geographic.get(), 0).get()).target_dimension);
+
+	crskit_transformation_options options{};
+	options.struct_size = sizeof(crskit_transformation_options);
+	options.trim_output_to_target_dimension = 1;
+	crskit_transformation* handle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_with_options(geocentric.get(), geographic.get(), &options, &handle)) << LastErrorMessage();
+	Transformation const trimmed{ handle };
+	auto const info = TransformationInfo(trimmed.get());
+	EXPECT_EQ(3, info.source_dimension);
+	EXPECT_EQ(2, info.target_dimension);
+	EXPECT_EQ(0.0, info.accuracy);
+
+	// 40 degrees north, 3 degrees west, ellipsoidal height 0 metres, on the GRS 1980 ellipsoid.
+	double const xyz[]{ 4886002.3144, -256064.5309, 4077985.5721 };
+	double latitudeLongitude[2]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(trimmed.get(), xyz, latitudeLongitude, 1, nullptr)) << LastErrorMessage();
+	EXPECT_NEAR(40.0, latitudeLongitude[0], 1e-6);
+	EXPECT_NEAR(-3.0, latitudeLongitude[1], 1e-6);
+
+	crskit_transformation* inverseHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(trimmed.get(), &inverseHandle)) << LastErrorMessage();
+	Transformation const inverse{ inverseHandle };
+	double back[3]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), latitudeLongitude, back, 1, nullptr)) << LastErrorMessage();
+	for (auto i = 0; i < 3; ++i)
+		EXPECT_NEAR(xyz[i], back[i], 1e-2) << i;
+
+	// options NULL: the result of crskit_transformation_create.
+	crskit_transformation* defaultHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_with_options(geocentric.get(), geographic.get(), nullptr, &defaultHandle)) << LastErrorMessage();
+	Transformation const untrimmed{ defaultHandle };
+	EXPECT_EQ(3, TransformationInfo(untrimmed.get()).target_dimension);
+}
+
 TEST(CApiTransformation, HandlesCanBeReleasedInAnyOrder)
 {
 	auto ed50 = CreateFromEpsg(4230);

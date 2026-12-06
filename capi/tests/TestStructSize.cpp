@@ -211,3 +211,23 @@ TEST(CApiStructSize, Ntv2LimitsIsAnInputStructure)
 	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_ntv2_grid_load(bytes.data(), bytes.size(), "synthetic.gsb", &limitsWithUndersizedStructSize, &rejected));
 	EXPECT_EQ(nullptr, rejected);
 }
+
+TEST(CApiStructSize, TransformationOptionsIsAnInputStructure)
+{
+	auto const geocentric = CreateFromEpsg(4936);
+	auto const geographic = CreateFromEpsg(4258);
+
+	GuardedStructure<crskit_transformation_options> extendedOptions{ sizeof(crskit_transformation_options) + kGuardSize };
+	extendedOptions.Get()->trim_output_to_target_dimension = 1;
+	crskit_transformation* handle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_with_options(geocentric.get(), geographic.get(), extendedOptions.Get(), &handle)) << LastErrorMessage();
+	Transformation const transformation{ handle };
+	EXPECT_TRUE(extendedOptions.GuardIsIntact());
+	EXPECT_EQ(2, TransformationInfo(transformation.get()).target_dimension);
+
+	crskit_transformation_options undersizedOptions{};
+	undersizedOptions.struct_size = sizeof(crskit_transformation_options) - 1;
+	crskit_transformation* rejected{ reinterpret_cast<crskit_transformation*>(&undersizedOptions) };
+	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_transformation_create_with_options(geocentric.get(), geographic.get(), &undersizedOptions, &rejected));
+	EXPECT_EQ(nullptr, rejected);
+}

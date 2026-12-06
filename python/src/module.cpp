@@ -441,7 +441,8 @@ PYBIND11_MODULE(_crskit, m)
 		[](std::shared_ptr<CoordinateSystem> const& source,
 			std::shared_ptr<CoordinateSystem> const& target,
 			py::object const& select_operation,
-			CrsKit::UnknownCrsPolicy unknown_crs_policy)
+			CrsKit::UnknownCrsPolicy unknown_crs_policy,
+			bool trim_output_to_target_dimension)
 		{
 			RequireInitialized();
 
@@ -449,6 +450,7 @@ PYBIND11_MODULE(_crskit, m)
 			// GIL held -- that is, after the gil_scoped_release below has gone out of scope.
 			CrsKit::CoordinateTransformationOptions options;
 			options.unknownCrsPolicy = unknown_crs_policy;
+			options.trimOutputToTargetDimension = trim_output_to_target_dimension;
 
 			if (!select_operation.is_none())
 			{
@@ -484,10 +486,15 @@ PYBIND11_MODULE(_crskit, m)
 		py::arg("source"), py::arg("target"), py::kw_only(),
 		py::arg("select_operation") = py::none(),
 		py::arg("unknown_crs_policy") = CrsKit::UnknownCrsPolicy::Reject,
+		py::arg("trim_output_to_target_dimension") = false,
 		"The transformation from one coordinate reference system to another.\n\n"
 		"EPSG often defines several operations between the same two systems, differing in accuracy and in\n"
 		"the area they are valid in; there is no single right answer, so the library refuses to guess.\n"
 		"Pass select_operation to choose: a callable taking (source_name, target_name, operations) and\n"
 		"returning one of the CoordinateOperation objects (or its EPSG code). Without it, an ambiguous\n"
-		"pair raises TransformationNotFoundError.");
+		"pair raises TransformationNotFoundError.\n\n"
+		"With trim_output_to_target_dimension=False, a transformation to a vertical system, or from a\n"
+		"geocentric or vertical system to a 2D system, returns three coordinates. With\n"
+		"trim_output_to_target_dimension=True it returns one coordinate per dimension of the target\n"
+		"system: only the height for a vertical target, the first two coordinates for a 2D target.");
 }

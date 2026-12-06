@@ -16,6 +16,7 @@ using namespace CrsKit::Math;
 #include "Algorithms/MadridToEd50Polynomial.h"
 #include "Algorithms/PositionVectorTransformation.h"
 #include "../CoordinateSystems/HorizontalDatum.h"
+#include "../CoordinateSystems/Projection.h"
 #include "../ExtensionManager.h"
 
 #include <array>
@@ -86,6 +87,81 @@ namespace
 		if (nullptr == mathTransform)
 			transformation->SetAccuracy(0.0);
 		return transformation;
+	}
+
+	// Receives three coordinates and returns the third, the height. GetInverse throws OperationNotSupportedException, because
+	// the height alone does not give the first two coordinates.
+	class ThirdCoordinateSelection final : public Affine
+	{
+		static auto CreateParameters() -> std::shared_ptr<IProjection>
+		{
+			std::vector<CrsKit::Parameter> parameters{ CrsKit::Parameter("num_row", 2.0), CrsKit::Parameter("num_col", 4.0) };
+			for (auto row = 0; row < 2; ++row)
+				for (auto column = 0; column < 4; ++column)
+					parameters.push_back(CrsKit::Parameter(std::format("elt_{}_{}", row, column), (0 == row && 2 == column) || (1 == row && 3 == column) ? 1.0 : 0.0));
+			return std::make_shared<Projection>("affine", parameters);
+		}
+
+	public:
+		ThirdCoordinateSelection()
+			: Affine{ CreateParameters(), false }
+		{
+		}
+
+		auto GetInverse() -> std::shared_ptr<IMathTransform> override
+		{
+			throw CrsKit::OperationNotSupportedException{ "The transformation returns only the height, so it has no inverse; create it with trimOutputToTargetDimension false to keep the three coordinates." };
+		}
+	};
+
+	// Returns transformation followed by a step that keeps the coordinates of targetCS when the transformation returns three
+	// coordinates and targetCS has fewer: ThirdCoordinateSelection for a vertical targetCS, and the inverse
+	// Geographic2D2Geographic3D, which keeps the first two coordinates, for a two-dimensional targetCS. For a two-dimensional
+	// targetCS, the inverse of the result inserts an ellipsoidal height of 0 metres before applying the inverse of
+	// transformation. Returns transformation otherwise.
+	auto TrimOutputToTargetDimension(std::shared_ptr<ICoordinateTransformation> const& transformation, std::shared_ptr<CoordinateSystem> const& targetCS) -> std::shared_ptr<ICoordinateTransformation>
+	{
+		auto const mathTransform = transformation->GetMathTransform();
+		std::shared_ptr<IMathTransform> selection;
+		if (3 == mathTransform->GetTargetDimension() && 1 == targetCS->GetDimension())
+			selection = std::make_shared<ThirdCoordinateSelection>();
+		else if (3 == mathTransform->GetTargetDimension() && 2 == targetCS->GetDimension())
+			selection = std::make_shared<Geographic2D2Geographic3D>(true);
+		else
+			return transformation;
+
+		auto const authorityCode = transformation->GetAuthorityCode();
+		auto const direct = std::make_shared<ConcatenatedTransform>(std::vector<std::shared_ptr<IMathTransform>>{ mathTransform, selection });
+		auto const trimmed = std::make_shared<CoordinateTransformation>(transformation->GetName(), transformation->GetRemarks(), transformation->GetAreaOfUse(),
+			std::dynamic_pointer_cast<CoordinateSystem>(transformation->GetSourceCS()), targetCS, direct, authorityCode.empty() ? 0 : std::stoi(authorityCode));
+		trimmed->SetAccuracy(transformation->GetAccuracy());
+		if (2 != targetCS->GetDimension())
+			return trimmed;
+
+		// Uses the inverse stored in CoordinateTransformation when available, because the inverses of its steps in reverse order
+		// do not always give the same result; otherwise calls mathTransform->GetInverse().
+		std::shared_ptr<IMathTransform> untrimmedInverse;
+		if (auto const coordinateTransformation = std::dynamic_pointer_cast<CoordinateTransformation>(transformation))
+			untrimmedInverse = coordinateTransformation->GetInverseMathTransform();
+		if (nullptr == untrimmedInverse)
+		{
+			// If mathTransform->GetInverse() throws, returns trimmed without assigning an inverse math transform; GetInverse of
+			// the returned transformation then throws the same exception that mathTransform->GetInverse() threw.
+			try
+			{
+				untrimmedInverse = mathTransform->GetInverse();
+			}
+			catch (std::exception const&)
+			{
+				return trimmed;
+			}
+		}
+
+		auto const inverse = std::make_shared<ConcatenatedTransform>(std::vector<std::shared_ptr<IMathTransform>>{ selection->GetInverse(), untrimmedInverse });
+		direct->SetInverseTransformation(inverse);
+		inverse->SetInverseTransformation(direct);
+		trimmed->SetInverseMathTransform(inverse);
+		return trimmed;
 	}
 
 	// Appends the steps that apply 'vertical' (1->1, 3->1 or 3->3) to the height of an XYZ point.
@@ -232,7 +308,8 @@ namespace CrsKit::CoordinateTransformations
 	}
 	auto CoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) const->std::shared_ptr<ICoordinateTransformation>
 	{
-		return StaticCoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(sourceCS, targetCS, options);
+		auto const transformation = StaticCoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(sourceCS, targetCS, options);
+		return options.trimOutputToTargetDimension ? TrimOutputToTargetDimension(transformation, targetCS) : transformation;
 	}
 	auto CoordinateTransformationFactory::CreateFrom3DCoordinateSystems(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) const->std::shared_ptr<ICoordinateTransformation>
 	{
@@ -608,6 +685,12 @@ namespace CrsKit::CoordinateTransformations
 
 	auto StaticCoordinateTransformationFactory::CreateFromCoordinateSystems(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 	{
+		auto const transformation = CreateFromCoordinateSystemsWithoutTrimming(sourceCS, targetCS, options);
+		return options.trimOutputToTargetDimension ? TrimOutputToTargetDimension(transformation, targetCS) : transformation;
+	}
+
+	auto StaticCoordinateTransformationFactory::CreateFromCoordinateSystemsWithoutTrimming(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
+	{
 		if ((nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(sourceCS) || nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(targetCS)) &&
 			(nullptr == dynamic_pointer_cast<LocalCoordinateSystem>(sourceCS) || nullptr == dynamic_pointer_cast<LocalCoordinateSystem>(targetCS)))
 			return make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, ResolveUnknownCrs(sourceCS, targetCS, options));
@@ -644,7 +727,7 @@ namespace CrsKit::CoordinateTransformations
 			if ((sourceGeocentric && targetProjected) || (sourceProjected && targetGeocentric))
 			{
 				auto const projected = sourceProjected ? sourceProjected : targetProjected;
-				auto const geocentricToGeographicTransformation = CreateFromCoordinateSystems(
+				auto const geocentricToGeographicTransformation = CreateFromCoordinateSystemsWithoutTrimming(
 					sourceGeocentric ? sourceCS : targetCS,
 					dynamic_pointer_cast<GeographicCoordinateSystem>(projected->GetGeographicCoordinateSystem()),
 					options);
@@ -682,8 +765,8 @@ namespace CrsKit::CoordinateTransformations
 				(targetGeocentric && isThreeDimensionalAndNeitherGeographicNorGeocentric(sourceCS)))
 			{
 				auto const geographicOfGeocentricDatum = CreateGeographicSystemOfGeocentricDatum(sourceGeocentric ? *sourceGeocentric : *targetGeocentric, 3);
-				auto const sourceToGeographic = CreateFromCoordinateSystems(sourceCS, geographicOfGeocentricDatum, options);
-				auto const geographicToTarget = CreateFromCoordinateSystems(geographicOfGeocentricDatum, targetCS, options);
+				auto const sourceToGeographic = CreateFromCoordinateSystemsWithoutTrimming(sourceCS, geographicOfGeocentricDatum, options);
+				auto const geographicToTarget = CreateFromCoordinateSystemsWithoutTrimming(geographicOfGeocentricDatum, targetCS, options);
 
 				auto const directTransformation = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ sourceToGeographic->GetMathTransform(), geographicToTarget->GetMathTransform() });
 				auto const inverseTransformation = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{ geographicToTarget->GetMathTransform()->GetInverse(), sourceToGeographic->GetMathTransform()->GetInverse() });
@@ -1007,7 +1090,7 @@ namespace CrsKit::CoordinateTransformations
 			std::shared_ptr<ICoordinateTransformation> datumShiftCoordinateTransformation;
 			try
 			{
-				datumShiftCoordinateTransformation = StaticCoordinateTransformationFactory::CreateFromCoordinateSystems(geographicForDatumShift, geographicOfGeocentricDatum, options);
+				datumShiftCoordinateTransformation = StaticCoordinateTransformationFactory::CreateFromCoordinateSystemsWithoutTrimming(geographicForDatumShift, geographicOfGeocentricDatum, options);
 			}
 			catch (MultipleTransformationsFoundException const&)
 			{
