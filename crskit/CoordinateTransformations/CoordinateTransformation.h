@@ -74,7 +74,7 @@ namespace CrsKit::CoordinateTransformations
 	}
 
 	// Sets the accuracy of transformation and returns transformation.
-	inline auto WithAccuracy(std::shared_ptr<CoordinateTransformation> transformation, std::optional<double> accuracy) -> std::shared_ptr<CoordinateTransformation>
+	inline auto SetTransformationAccuracy(std::shared_ptr<CoordinateTransformation> transformation, std::optional<double> accuracy) -> std::shared_ptr<CoordinateTransformation>
 	{
 		transformation->SetAccuracy(accuracy);
 		return transformation;

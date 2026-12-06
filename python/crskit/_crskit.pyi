@@ -210,10 +210,12 @@ class Transformation:
     def accuracy(self) -> float | None:
         """The accuracy in metres, or None when the accuracy of a step is unknown.
 
-        0 for a conversion without a change of datum, the accuracy of the EPSG operation, or the sum of the
-        accuracies of the steps of a chain (a datum shift followed by a geoid, for example). For the null
-        transformation between two realizations of the ETRS89 or WGS 84 datum ensemble, which crskit uses
-        when EPSG has no operation between them, the accuracy of the ensemble.
+        0 for a conversion without a change of datum, the accuracy of the European Petroleum Survey Group
+        (EPSG) operation, or the sum of the accuracies of the steps of a chain (a datum shift followed by a
+        height transformation using a geoid model, for example). For the null transformation between two
+        realizations of the European Terrestrial Reference System 1989 (ETRS89) datum ensemble or of the
+        World Geodetic System 1984 (WGS 84) datum ensemble, which crskit uses when EPSG has no operation
+        between them, the accuracy of the ensemble.
         """
 
     def transform(self, point: Sequence[SupportsFloat | SupportsIndex]) -> list[float]:

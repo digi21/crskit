@@ -706,7 +706,7 @@ namespace CrsKit::Epsg
 			return operations;
 		}
 
-		auto LongitudeRotationOperationCodes(int crsCode) -> std::vector<int> override
+		auto GetLongitudeRotationOperationCodesForSourceCrs(int crsCode) -> std::vector<int> override
 		{
 			std::vector<int> operationCodes;
 			Stmt const stmt{ _db.get(), std::format("SELECT COORD_OP_CODE FROM epsg_coordoperation WHERE SOURCE_CRS_CODE={} AND COORD_OP_METHOD_CODE=9601 AND DEPRECATED=0 ORDER BY COORD_OP_ACCURACY, COORD_OP_CODE", crsCode) };
@@ -728,7 +728,7 @@ namespace CrsKit::Epsg
 			return stmt.Step();
 		}
 
-		auto GetDatumEnsembleAccuracy(int datumEnsembleCode) -> std::optional<double> override
+		auto GetDatumEnsembleAccuracyMetres(int datumEnsembleCode) -> std::optional<double> override
 		{
 			Stmt const stmt{ _db.get(), std::format("SELECT ENSEMBLE_ACCURACY FROM epsg_datumensemble WHERE DATUM_ENSEMBLE_CODE={}", datumEnsembleCode) };
 			if (!stmt.Step() || SQLITE_NULL == sqlite3_column_type(stmt, 0))

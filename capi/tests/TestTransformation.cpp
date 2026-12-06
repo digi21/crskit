@@ -420,12 +420,13 @@ TEST(CApiTransformation, TrimOutputToTwoDimensionalTarget)
 	crskit_transformation* inverseHandle{};
 	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(trimmed.get(), &inverseHandle)) << LastErrorMessage();
 	Transformation const inverse{ inverseHandle };
-	double back[3]{};
-	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), latitudeLongitude, back, 1, nullptr)) << LastErrorMessage();
-	for (auto i = 0; i < 3; ++i)
-		EXPECT_NEAR(xyz[i], back[i], 1e-2) << i;
+	double restoredGeocentricCoordinates[3]{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_transform(inverse.get(), latitudeLongitude, restoredGeocentricCoordinates, 1, nullptr)) << LastErrorMessage();
+	for (auto coordinateIndex = 0; coordinateIndex < 3; ++coordinateIndex)
+		EXPECT_NEAR(xyz[coordinateIndex], restoredGeocentricCoordinates[coordinateIndex], 1e-2) << coordinateIndex;
 
-	// options NULL: the result of crskit_transformation_create.
+	// Passing NULL as options produces the same transformation as crskit_transformation_create with operation_epsg_code
+	// set to 0.
 	crskit_transformation* defaultHandle{};
 	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_with_options(geocentric.get(), geographic.get(), nullptr, &defaultHandle)) << LastErrorMessage();
 	Transformation const untrimmed{ defaultHandle };

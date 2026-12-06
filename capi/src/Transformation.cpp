@@ -79,8 +79,9 @@ namespace
 		auto const candidates = ListCandidateOperations(state, *source, *target);
 		auto const notApplicable = [&]
 		{
-			return ApiError{ CRSKIT_E_OPERATION_NOT_APPLICABLE, std::format("The EPSG operation {} does not join '{}' and '{}'.",
-				operationEpsgCode, source->crs->GetName(), target->crs->GetName()) };
+			return ApiError{ CRSKIT_E_OPERATION_NOT_APPLICABLE,
+				std::format("The EPSG operation {} is not among the candidate operations for the transformation from '{}' to '{}'.",
+					operationEpsgCode, source->crs->GetName(), target->crs->GetName()) };
 		};
 
 		CoordinateTransformationOptions options;
@@ -216,8 +217,8 @@ extern "C"
 		{
 			RequireNotNull(transformation, "transformation");
 			*transformation = nullptr;
-			auto const values = nullptr == options ? crskit_transformation_options{} : ReadInputStructure(options, "options");
-			return CreateTransformationHandle(state, source, target, values.operation_epsg_code, 0 != values.trim_output_to_target_dimension, transformation);
+			auto const transformationOptions = nullptr == options ? crskit_transformation_options{} : ReadInputStructure(options, "options");
+			return CreateTransformationHandle(state, source, target, transformationOptions.operation_epsg_code, 0 != transformationOptions.trim_output_to_target_dimension, transformation);
 		});
 	}
 

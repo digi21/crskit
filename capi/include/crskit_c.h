@@ -82,7 +82,7 @@ typedef int32_t crskit_status;
 #define CRSKIT_E_WKT_PARSE                   -11   /* WktParseException */
 #define CRSKIT_E_TRANSFORMATION_NOT_FOUND    -12   /* TransformationNotFoundException */
 #define CRSKIT_E_MULTIPLE_TRANSFORMATIONS    -13   /* MultipleTransformationsFoundException: pass an operation code */
-#define CRSKIT_E_OPERATION_NOT_APPLICABLE    -14   /* the operation code does not join source and target */
+#define CRSKIT_E_OPERATION_NOT_APPLICABLE    -14   /* the operation code is not one that the transformation from source to target can use */
 #define CRSKIT_E_DIMENSION_MISMATCH          -15   /* DimensionMismatchException */
 #define CRSKIT_E_COORDINATE_OUTSIDE_DOMAIN   -16   /* CoordinateOutsideDomainException, non-finite coordinate */
 #define CRSKIT_E_GRID_FILE_NOT_FOUND         -17   /* GridFileNotFoundException */

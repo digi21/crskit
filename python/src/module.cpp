@@ -244,11 +244,13 @@ PYBIND11_MODULE(_crskit, m)
 				auto const accuracy = self.GetAccuracy();
 				return accuracy ? py::cast(*accuracy) : py::none();
 			},
-			"The accuracy in metres: 0 for a conversion without a change of datum, the accuracy of the EPSG operation,\n"
-			"or the sum of the accuracies of the steps of a chain (a datum shift followed by a geoid, for example).\n"
-			"For the null transformation between two realizations of the ETRS89 or WGS 84 datum ensemble, which\n"
-			"crskit uses when EPSG has no operation between them, the accuracy of the ensemble. None when the\n"
-			"accuracy of a step is unknown.")
+			"The accuracy in metres: 0 for a conversion without a change of datum, the accuracy of the European\n"
+			"Petroleum Survey Group (EPSG) operation, or the sum of the accuracies of the steps of a chain (a datum\n"
+			"shift followed by a height transformation using a geoid model, for example). For the null\n"
+			"transformation between two realizations of the European Terrestrial Reference System 1989 (ETRS89)\n"
+			"datum ensemble or of the World Geodetic System 1984 (WGS 84) datum ensemble, which crskit uses when\n"
+			"EPSG has no operation between them, the accuracy of the ensemble. None when the accuracy of a step is\n"
+			"unknown.")
 		.def("transform",
 			[](ICoordinateTransformation const& self, std::vector<double> const& point)
 			{

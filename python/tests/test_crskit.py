@@ -283,7 +283,7 @@ def test_accuracy_of_a_conversion_is_zero(etrs89, utm30n):
     assert crskit.transformation(etrs89, utm30n).accuracy == 0.0
 
 
-def test_accuracy_of_a_single_operation_is_the_accuracy_of_the_catalogue():
+def test_single_operation_transformation_accuracy_matches_the_catalogue_entry():
     # ED50 / UTM zone 30N to ETRS89 / UTM zone 30N with EPSG operation 1588, whose accuracy is 1 metre.
     transformation = crskit.transformation(
         crskit.crs_from_epsg(23030), crskit.crs_from_epsg(25830), select_operation=lambda source_name, target_name, operations: 1588

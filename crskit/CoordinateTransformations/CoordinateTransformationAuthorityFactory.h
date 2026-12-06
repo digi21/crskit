@@ -61,15 +61,16 @@ namespace CrsKit::Epsg
 		[[nodiscard]] auto CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& target, int operationCode, bool inverse) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 		[[nodiscard]] auto CreateCoordinateTransformBetweenHorizontalSystems(std::shared_ptr<CoordinateSystems::HorizontalCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::HorizontalCoordinateSystem> const& target, CoordinateTransformationOptions const& options) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation> override;
 
-		// Returns the null transformation between source and target, which keeps the coordinates and converts only the axes and
-		// units, when the datums of both coordinate reference systems belong to the datum ensemble of the European Terrestrial
-		// Reference System 1989 (ETRS89, EPSG 6258) or both belong to that of the World Geodetic System 1984 (WGS 84, EPSG 6326),
-		// as IAuthorityProvider::IsDatumInDatumEnsemble decides. Returns nullptr otherwise. The callers use it only when the
-		// catalogue has no coordinate operation between the two coordinate reference systems.
 		// Sets the accuracy of transformation to the accuracy that the catalogue states for its EPSG coordinate operation, when
 		// GetAuthorityCode returns a code; otherwise keeps the accuracy of transformation. Returns transformation.
-		[[nodiscard]] auto WithOperationAccuracy(std::shared_ptr<CoordinateTransformations::CoordinateTransformation> transformation) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
+		[[nodiscard]] auto SetTransformationAccuracyFromCatalogueOperation(std::shared_ptr<CoordinateTransformations::CoordinateTransformation> transformation) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 
+		// Returns the null transformation between source and target, which converts the axes and coordinate units without
+		// applying a datum shift, when the datums of both coordinate reference systems belong to the datum ensemble of the
+		// European Terrestrial Reference System 1989 (ETRS89, EPSG 6258) or both belong to that of the World Geodetic
+		// System 1984 (WGS 84, EPSG 6326), as IAuthorityProvider::IsDatumInDatumEnsemble decides. Returns nullptr otherwise.
+		// The callers use the null transformation only when the catalogue has no coordinate operation between the source and
+		// target coordinate reference systems.
 		[[nodiscard]] auto CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 		[[nodiscard]] auto CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<CoordinateSystems::GeocentricCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::GeocentricCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 
