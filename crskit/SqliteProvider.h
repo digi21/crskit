@@ -736,6 +736,14 @@ namespace CrsKit::Epsg
 			return sqlite3_column_double(stmt, 0);
 		}
 
+		auto GetCoordinateOperationAccuracy(int operationCode) -> std::optional<double> override
+		{
+			Stmt const stmt{ _db.get(), std::format("SELECT COORD_OP_ACCURACY FROM epsg_coordoperation WHERE COORD_OP_CODE={}", operationCode) };
+			if (!stmt.Step() || SQLITE_NULL == sqlite3_column_type(stmt, 0))
+				return std::nullopt;
+			return sqlite3_column_double(stmt, 0);
+		}
+
 		auto GeographicToVerticalOperationCodes(int verticalTargetSystem) -> std::vector<CoordinateTransformations::CoordinateOperation> override
 		{
 			std::vector<CoordinateTransformations::CoordinateOperation> operations;

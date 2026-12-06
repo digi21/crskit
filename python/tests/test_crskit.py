@@ -279,6 +279,35 @@ def test_a_national_realization_of_etrs89_converts_to_etrs89_geocentric_without_
     assert transformation.transform(point) == pytest.approx(expected, abs=1e-6)
 
 
+def test_accuracy_of_a_conversion_is_zero(etrs89, utm30n):
+    assert crskit.transformation(etrs89, utm30n).accuracy == 0.0
+
+
+def test_accuracy_of_a_single_operation_is_the_accuracy_of_the_catalogue():
+    # ED50 / UTM zone 30N to ETRS89 / UTM zone 30N with EPSG operation 1588, whose accuracy is 1 metre.
+    transformation = crskit.transformation(
+        crskit.crs_from_epsg(23030), crskit.crs_from_epsg(25830), select_operation=lambda source_name, target_name, operations: 1588
+    )
+    operation = _candidate_operations(4230, 4258, 1588)[1588]
+    assert transformation.accuracy == operation.accuracy
+
+
+def test_accuracy_of_the_null_transformation_is_the_accuracy_of_the_datum_ensemble():
+    transformation = crskit.transformation(crskit.crs_from_epsg(11130), crskit.crs_from_epsg(4936))
+    assert transformation.accuracy == pytest.approx(0.1)
+
+
+def test_accuracy_of_a_towgs84_datum_shift_is_unknown():
+    ed50 = crskit.crs_from_wkt(
+        'GEOGCS["ED50",DATUM["European_Datum_1950",SPHEROID["International 1924",6378388,297],TOWGS84[-87,-98,-121,0,0,0,0]],'
+        'PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]'
+    )
+    wgs84 = crskit.crs_from_wkt(
+        'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]'
+    )
+    assert crskit.transformation(ed50, wgs84).accuracy is None
+
+
 def test_nad83_realizations_without_operation_raise_transformation_not_found():
     # NAD83(PA11) (EPSG 6322) and NAD83(2011) (EPSG 6318): no operation and no datum ensemble.
     with pytest.raises(crskit.TransformationNotFoundError):

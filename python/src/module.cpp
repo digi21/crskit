@@ -238,6 +238,17 @@ PYBIND11_MODULE(_crskit, m)
 			[](ICoordinateTransformation const& self) { return self.GetMathTransform()->GetTargetDimension(); })
 		.def_property_readonly("is_identity",
 			[](ICoordinateTransformation const& self) { return self.GetMathTransform()->GetIsIdentity(); })
+		.def_property_readonly("accuracy",
+			[](ICoordinateTransformation const& self) -> py::object
+			{
+				auto const accuracy = self.GetAccuracy();
+				return accuracy ? py::cast(*accuracy) : py::none();
+			},
+			"The accuracy in metres: 0 for a conversion without a change of datum, the accuracy of the EPSG operation,\n"
+			"or the sum of the accuracies of the steps of a chain (a datum shift followed by a geoid, for example).\n"
+			"For the null transformation between two realizations of the ETRS89 or WGS 84 datum ensemble, which\n"
+			"crskit uses when EPSG has no operation between them, the accuracy of the ensemble. None when the\n"
+			"accuracy of a step is unknown.")
 		.def("transform",
 			[](ICoordinateTransformation const& self, std::vector<double> const& point)
 			{

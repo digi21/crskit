@@ -206,6 +206,16 @@ class Transformation:
     def target_dimension(self) -> int: ...
     @property
     def is_identity(self) -> bool: ...
+    @property
+    def accuracy(self) -> float | None:
+        """The accuracy in metres, or None when the accuracy of a step is unknown.
+
+        0 for a conversion without a change of datum, the accuracy of the EPSG operation, or the sum of the
+        accuracies of the steps of a chain (a datum shift followed by a geoid, for example). For the null
+        transformation between two realizations of the ETRS89 or WGS 84 datum ensemble, which crskit uses
+        when EPSG has no operation between them, the accuracy of the ensemble.
+        """
+
     def transform(self, point: Sequence[SupportsFloat | SupportsIndex]) -> list[float]:
         """Transforms a single point, given as a sequence of coordinates."""
 

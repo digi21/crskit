@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "../CoordinateSystems/ICoordinateSystem.h"
@@ -22,5 +23,9 @@ namespace CrsKit::CoordinateTransformations
 		[[nodiscard]] virtual auto GetSourceCS() const -> std::shared_ptr<CoordinateSystems::ICoordinateSystem> = 0;
 		[[nodiscard]] virtual auto GetTargetCS() const -> std::shared_ptr<CoordinateSystems::ICoordinateSystem> = 0;
 		[[nodiscard]] virtual auto GetMathTransform() const -> std::shared_ptr<IMathTransform> = 0;
+		// Accuracy of the transformation in metres: 0 for a conversion without a change of datum, the accuracy that the
+		// catalogue states for a single coordinate operation, and the sum of the accuracies of the steps for a chain of steps.
+		// std::nullopt when the accuracy of a step is unknown.
+		[[nodiscard]] virtual auto GetAccuracy() const -> std::optional<double> = 0;
 	};
 }

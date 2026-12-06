@@ -79,6 +79,15 @@ namespace
 		return std::array{ r0->first, r0->second, r1->first, r1->second };
 	}
 
+	// Sets the accuracy of transformation to 0 metres when mathTransform is nullptr, that is, when transformation converts only
+	// axes and units; otherwise leaves the accuracy unknown for the caller to set. Returns transformation.
+	auto WithAccuracyOfConversion(std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& mathTransform, std::shared_ptr<CrsKit::CoordinateTransformations::CoordinateTransformation> transformation) -> std::shared_ptr<CrsKit::CoordinateTransformations::CoordinateTransformation>
+	{
+		if (nullptr == mathTransform)
+			transformation->SetAccuracy(0.0);
+		return transformation;
+	}
+
 	// Appends the steps that apply 'vertical' (1->1, 3->1 or 3->3) to the height of an XYZ point.
 	auto AppendVerticalStep(std::vector<std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform>>& chain, std::shared_ptr<CrsKit::CoordinateTransformations::IMathTransform> const& vertical) -> void
 	{
@@ -313,28 +322,28 @@ namespace CrsKit::CoordinateTransformations
 
 		// If transformations is empty, return a one-dimensional identity transformation that preserves the vertical coordinate.
 		if (transformations.empty())
-			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 1), authorityCode);
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 1), authorityCode));
 
 		auto const concatenatedTransformation = make_shared<ConcatenatedTransform>(transformations);
 
 		if (inverse)
-			return make_shared<CoordinateTransformation>(
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 				transformationName,
 				description,
 				areaName,
 				target,
 				source,
 				concatenatedTransformation->GetInverse(),
-				authorityCode);
+				authorityCode));
 
-		return make_shared<CoordinateTransformation>(
+		return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 			transformationName,
 			description,
 			areaName,
 			source,
 			target,
 			concatenatedTransformation,
-			authorityCode);
+			authorityCode));
 	}
 
 	auto StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(std::string const& transformationName, std::string const& description, std::string const& areaName, std::shared_ptr<GeocentricCoordinateSystem> const& source, std::shared_ptr<GeocentricCoordinateSystem> const& target, std::shared_ptr<IMathTransform> const& mathTransform, bool inverse, int authorityCode) -> std::shared_ptr<CoordinateTransformation>
@@ -367,28 +376,28 @@ namespace CrsKit::CoordinateTransformations
 
 		// If transformations is empty, return a three-dimensional identity transformation.
 		if (transformations.empty())
-			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 3), authorityCode);
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, 3), authorityCode));
 
 		auto const concatenatedTransformation = make_shared<ConcatenatedTransform>(transformations);
 
 		if (inverse)
-			return make_shared<CoordinateTransformation>(
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 				transformationName,
 				description,
 				areaName,
 				target,
 				source,
 				concatenatedTransformation->GetInverse(),
-				authorityCode);
+				authorityCode));
 
-		return make_shared<CoordinateTransformation>(
+		return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 			transformationName,
 			description,
 			areaName,
 			source,
 			target,
 			concatenatedTransformation,
-			authorityCode);
+			authorityCode));
 	}
 
 	auto StaticCoordinateTransformationFactory::CreateTransformsFromSystemToSystemCompatibleWithTransformMethods(std::shared_ptr<GeographicCoordinateSystem> const& geo, int pointDimensions) -> vector<shared_ptr<IMathTransform>>
@@ -520,30 +529,30 @@ namespace CrsKit::CoordinateTransformations
 		}
 
 		if (0 == transformations.size())
-			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, std::max(source->GetDimension(), target->GetDimension())), authorityCode);
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, Affine::AffineMainDiagonalTransform(1.0, std::max(source->GetDimension(), target->GetDimension())), authorityCode));
 		if (1 == transformations.size())
-			return make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, inverse ? transformations[0]->GetInverse() : transformations[0], authorityCode);
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(transformationName, description, areaName, source, target, inverse ? transformations[0]->GetInverse() : transformations[0], authorityCode));
 
 		auto concatenatedTransformation = make_shared<ConcatenatedTransform>(transformations);
 
 		if (inverse)
-			return make_shared<CoordinateTransformation>(
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 				transformationName,
 				description,
 				areaName,
 				target,
 				source,
 				concatenatedTransformation->GetInverse(),
-				authorityCode);
+				authorityCode));
 		else
-			return make_shared<CoordinateTransformation>(
+			return WithAccuracyOfConversion(mathTransform, make_shared<CoordinateTransformation>(
 				transformationName,
 				description,
 				areaName,
 				source,
 				target,
 				concatenatedTransformation,
-				authorityCode);
+				authorityCode));
 	}
 
 	auto StaticCoordinateTransformationFactory::CreateAssumeWorkingFrameTransform(std::shared_ptr<CoordinateSystem> const& a, std::shared_ptr<CoordinateSystem> const& b) -> std::shared_ptr<IMathTransform>
@@ -624,7 +633,7 @@ namespace CrsKit::CoordinateTransformations
 				std::shared_ptr<IMathTransform> mt = sourceGeographic
 					? std::static_pointer_cast<IMathTransform>(geographicToGeocentric)
 					: geographicToGeocentric->GetInverse();
-				return make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mt);
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mt), 0.0);
 			}
 
 			// Between a geocentric and a projected CRS, the transformation goes through the base geographic CRS of the
@@ -635,10 +644,11 @@ namespace CrsKit::CoordinateTransformations
 			if ((sourceGeocentric && targetProjected) || (sourceProjected && targetGeocentric))
 			{
 				auto const projected = sourceProjected ? sourceProjected : targetProjected;
-				auto const geocentricToGeographic = CreateFromCoordinateSystems(
+				auto const geocentricToGeographicTransformation = CreateFromCoordinateSystems(
 					sourceGeocentric ? sourceCS : targetCS,
 					dynamic_pointer_cast<GeographicCoordinateSystem>(projected->GetGeographicCoordinateSystem()),
-					options)->GetMathTransform();
+					options);
+				auto const geocentricToGeographic = geocentricToGeographicTransformation->GetMathTransform();
 				auto const geographicToProjected = make_shared<ConcatenatedTransform>(vector<shared_ptr<IMathTransform>>{
 					Affine::TransformXyzToZxy(), make_shared<PassThrough>(1, CreateProjectionTransforms(projected)), Affine::TransformZxyToXyz() });
 
@@ -649,6 +659,7 @@ namespace CrsKit::CoordinateTransformations
 
 				auto const transformation = make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, sourceGeocentric ? geocentricToProjected : projectedToGeocentric);
 				transformation->SetInverseMathTransform(sourceGeocentric ? projectedToGeocentric : geocentricToProjected);
+				transformation->SetAccuracy(geocentricToGeographicTransformation->GetAccuracy());
 				return transformation;
 			}
 
@@ -681,6 +692,7 @@ namespace CrsKit::CoordinateTransformations
 
 				auto const transformation = make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, directTransformation);
 				transformation->SetInverseMathTransform(inverseTransformation);
+				transformation->SetAccuracy(AddAccuracies(sourceToGeographic->GetAccuracy(), geographicToTarget->GetAccuracy()));
 				return transformation;
 			}
 		}
@@ -1028,6 +1040,7 @@ namespace CrsKit::CoordinateTransformations
 
 			auto const transformation = make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, directTransformation);
 			transformation->SetInverseMathTransform(inverseTransformation);
+			transformation->SetAccuracy(datumShiftCoordinateTransformation->GetAccuracy());
 			return transformation;
 		}
 	}
@@ -1054,18 +1067,21 @@ namespace CrsKit::CoordinateTransformations
 		// Equivalent coordinate systems (same object, same definition, or both local): the library builds
 		// the axis-handling transform itself -- identity if the axes match, swap if they are reordered.
 		// Axis orientation differences (e.g. a sign flip) fall through to the normal same-datum path below.
-		if (horizontalSource == horizontalTarget || AreEquivalent(horizontalSource, horizontalTarget) || (nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalSource) && nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalTarget)))
+		// The accuracy is 0 metres for equivalent systems and unknown for two local systems that are not equivalent.
+		auto const areEquivalent = horizontalSource == horizontalTarget || AreEquivalent(horizontalSource, horizontalTarget);
+		if (areEquivalent || (nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalSource) && nullptr != dynamic_pointer_cast<LocalCoordinateSystem>(horizontalTarget)))
 		{
 			auto const sourceAxis0 = horizontalSource->GetAxis(0).GetOrientation();
 			auto const sourceAxis1 = horizontalSource->GetAxis(1).GetOrientation();
 			auto const targetAxis0 = horizontalTarget->GetAxis(0).GetOrientation();
 			auto const targetAxis1 = horizontalTarget->GetAxis(1).GetOrientation();
+			auto const accuracy = areEquivalent ? std::optional{ 0.0 } : std::nullopt;
 
 			if (sourceAxis0 == targetAxis0 && sourceAxis1 == targetAxis1)
-				return make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, Affine::AffineMainDiagonalTransform(1.0, horizontalSource->GetDimension()));
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, Affine::AffineMainDiagonalTransform(1.0, horizontalSource->GetDimension())), accuracy);
 
 			if (sourceAxis0 == targetAxis1 && sourceAxis1 == targetAxis0)
-				return make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, Affine::AffineSwapAxesTransform(2));
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, Affine::AffineSwapAxesTransform(2)), accuracy);
 
 			// Axis orientations differ: fall through to the normal path (same-datum axis/sign handling).
 		}
@@ -1143,7 +1159,7 @@ namespace CrsKit::CoordinateTransformations
 				if (nullptr != targetAsProjected)
 					transforms.push_back(CreateProjectionTransforms(targetAsProjected));
 
-				return make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, make_shared<ConcatenatedTransform>(transforms));
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", horizontalSource, horizontalTarget, make_shared<ConcatenatedTransform>(transforms)), 0.0);
 			}
 		}
 		throw TransformationNotFoundException(std::format("No transformations between the coordinate system {} and {} have been found.", sourceCS->GetName().c_str(), targetCS->GetName().c_str()));
@@ -1151,7 +1167,8 @@ namespace CrsKit::CoordinateTransformations
 
 	auto StaticCoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(std::shared_ptr<GeographicCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 	{
-		auto transformations = LocateFromVerticalCoordinateSystems(sourceCS, targetCS, options, false);
+		std::optional<double> accuracy;
+		auto transformations = LocateFromVerticalCoordinateSystems(sourceCS, targetCS, options, false, accuracy);
 
 		// If verticalTransformation has no value here, we ask the user
 		if (0 == transformations.size())
@@ -1175,18 +1192,15 @@ namespace CrsKit::CoordinateTransformations
 		else
 			verticalTransformation = make_shared<ConcatenatedTransform>(transformations);
 
+		auto const createTransformation = [&](std::shared_ptr<IMathTransform> const& mathTransform)
+		{
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mathTransform), accuracy);
+		};
+
 		if (1 == sourceCS->GetDimension())
 		{
 			if (1 == verticalTransformation->GetSourceDimension())
-			{
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					verticalTransformation);
-			}
+				return createTransformation(verticalTransformation);
 
 			throw runtime_error("The selected transformation does not allow to transform coordinates from a vertical coordinate system to a vertical one.");
 		}
@@ -1195,36 +1209,16 @@ namespace CrsKit::CoordinateTransformations
 		if (2 == sourceCS->GetDimension() || 3 == sourceCS->GetDimension())
 		{
 			if (1 == verticalTransformation->GetSourceDimension())
-			{
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					make_shared<PassThrough>(2, verticalTransformation));
-			}
+				return createTransformation(make_shared<PassThrough>(2, verticalTransformation));
 
 			// Some Geo-to-Vertical transformations return three coordinates and others only one coordinate
 
 			// ThreeCoordinateHeightTransform keeps the first two coordinates and replaces the third with the result of
 			// verticalTransformation.
 			if (1 == verticalTransformation->GetTargetDimension())
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
+				return createTransformation(make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
 
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				sourceCS,
-				targetCS,
-				verticalTransformation);
+			return createTransformation(verticalTransformation);
 		}
 
 		throw runtime_error(std::format("The coordinate reference system {} is neither 1, 2 nor 3 dimensional.", sourceCS->GetName().c_str()));
@@ -1235,7 +1229,8 @@ namespace CrsKit::CoordinateTransformations
 	// latitude and the longitude and replace the gravity-related height with the ellipsoidal height.
 	auto StaticCoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(std::shared_ptr<VerticalCoordinateSystem> const& sourceCS, std::shared_ptr<GeographicCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 	{
-		auto transformations = LocateFromVerticalCoordinateSystems(targetCS, sourceCS, options, true);
+		std::optional<double> accuracy;
+		auto transformations = LocateFromVerticalCoordinateSystems(targetCS, sourceCS, options, true, accuracy);
 
 		if (0 == transformations.size())
 		{
@@ -1256,40 +1251,26 @@ namespace CrsKit::CoordinateTransformations
 		else
 			verticalTransformation = make_shared<ConcatenatedTransform>(transformations);
 
+		auto const createTransformation = [&](std::shared_ptr<IMathTransform> const& mathTransform)
+		{
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mathTransform), accuracy);
+		};
+
 		// ThreeCoordinateHeightTransform keeps the first two coordinates and replaces the third with the result of
 		// verticalTransformation.
 		if (3 == verticalTransformation->GetSourceDimension() && 1 == verticalTransformation->GetTargetDimension())
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				sourceCS,
-				targetCS,
-				make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
+			return createTransformation(make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
 
 		if (1 == verticalTransformation->GetSourceDimension() && 1 == verticalTransformation->GetTargetDimension())
-		{
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				sourceCS,
-				targetCS,
-				make_shared<PassThrough>(2, verticalTransformation));
-		}
+			return createTransformation(make_shared<PassThrough>(2, verticalTransformation));
 
-		return make_shared<CoordinateTransformation>(
-			"",
-			"",
-			"",
-			sourceCS,
-			targetCS,
-			verticalTransformation);
+		return createTransformation(verticalTransformation);
 	}
 
 	auto StaticCoordinateTransformationFactory::CreateFromVerticalCoordinateSystems(std::shared_ptr<VerticalCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> std::shared_ptr<ICoordinateTransformation>
 	{
-		auto transformations = LocateFromVerticalCoordinateSystems(sourceCS, targetCS, options);
+		std::optional<double> accuracy;
+		auto transformations = LocateFromVerticalCoordinateSystems(sourceCS, targetCS, options, accuracy);
 
 		// If verticalTransformation has no value here, we ask the user
 		if (0 == transformations.size())
@@ -1313,53 +1294,30 @@ namespace CrsKit::CoordinateTransformations
 		else
 			verticalTransformation = make_shared<ConcatenatedTransform>(transformations);
 
+		auto const createTransformation = [&](std::shared_ptr<IMathTransform> const& mathTransform)
+		{
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", sourceCS, targetCS, mathTransform), accuracy);
+		};
+
 		if (1 == sourceCS->GetDimension())
 		{
 			if (1 == verticalTransformation->GetSourceDimension())
-			{
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					verticalTransformation);
-			}
+				return createTransformation(verticalTransformation);
 			throw runtime_error("The selected transformation does not allow to transform coordinates from a vertical coordinate system to a vertical one.");
 		}
 
 		if (3 == sourceCS->GetDimension())
 		{
 			if (1 == verticalTransformation->GetSourceDimension())
-			{
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					make_shared<PassThrough>(2, verticalTransformation));
-			}
+				return createTransformation(make_shared<PassThrough>(2, verticalTransformation));
 
 			// Some Geo-to-Vertical transformations return three coordinates and others only one coordinate
 
 			// ThreeCoordinateHeightTransform keeps the first two coordinates and replaces the third with the result of
 			// verticalTransformation.
 			if (1 == verticalTransformation->GetTargetDimension())
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					sourceCS,
-					targetCS,
-					make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				sourceCS,
-				targetCS,
-				verticalTransformation);
+				return createTransformation(make_shared<ThreeCoordinateHeightTransform>(nullptr, verticalTransformation));
+			return createTransformation(verticalTransformation);
 		}
 
 		throw runtime_error( std::format("The coordinate reference system {} is neither 1 nor 3 dimensional.", sourceCS->GetName().c_str()) );
@@ -1382,17 +1340,20 @@ namespace CrsKit::CoordinateTransformations
 		return CreateFromVerticalCoordinateSystems(verticalSourceCrs, verticalTargetCrs, options);
 	}
 
-	auto StaticCoordinateTransformationFactory::LocateFromVerticalCoordinateSystems(std::shared_ptr<GeographicCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options, bool inverse) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::LocateFromVerticalCoordinateSystems(std::shared_ptr<GeographicCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options, bool inverse, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+		accuracy = std::nullopt;
 
 		if (sourceCS->GetAuthority() == "EPSG" && targetCS->GetAuthority() == "EPSG")
 		{
-			auto const transformation = GetCoordinateTransformationAuthorityFactory()->CreateCoordinateTransformBetweenGeographicVerticalSystems(
+			auto const coordinateTransformation = GetCoordinateTransformationAuthorityFactory()->CreateCoordinateTransformBetweenGeographicVerticalSystems(
 				sourceCS,
 				targetCS,
 				false,
-				options)->GetMathTransform();
+				options);
+			accuracy = coordinateTransformation->GetAccuracy();
+			auto const transformation = coordinateTransformation->GetMathTransform();
 
 			// The steps receive and return three coordinates in the axes of sourceCS. If transformation receives three coordinates,
 			// horizontalSteps convert the first two from the axis order, angular unit and prime meridian of sourceCS to longitude
@@ -1448,11 +1409,12 @@ namespace CrsKit::CoordinateTransformations
 		return transformations;
 	}
 
-	auto StaticCoordinateTransformationFactory::LocateFromVerticalCoordinateSystems(std::shared_ptr<VerticalCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::LocateFromVerticalCoordinateSystems(std::shared_ptr<VerticalCoordinateSystem> const& sourceCS, std::shared_ptr<VerticalCoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		assert(1 == sourceCS->GetDimension());
 
 		vector<shared_ptr<IMathTransform>> transformations;
+		accuracy = std::nullopt;
 
 		// Same vertical datum: the conversion is only an axis change (Up/Down) and a
 		// unit; it does not need a transformation operation between datums.
@@ -1461,6 +1423,7 @@ namespace CrsKit::CoordinateTransformations
 			auto const signo = (sourceCS->GetAxis(0).GetOrientation() == targetCS->GetAxis(0).GetOrientation()) ? 1.0 : -1.0;
 			auto const factor = signo * sourceCS->GetVerticalUnit().GetMetersPerUnit() / targetCS->GetVerticalUnit().GetMetersPerUnit();
 			transformations.push_back(Affine::AffineMainDiagonalTransform(factor, 1));
+			accuracy = 0.0;
 			return transformations;
 		}
 
@@ -1471,7 +1434,9 @@ namespace CrsKit::CoordinateTransformations
 			std::shared_ptr<IMathTransform> operation;
 			try
 			{
-				operation = GetCoordinateTransformationAuthorityFactory()->CreateFromCoordinateSystems(sourceCS, targetCS, options)->GetMathTransform();
+				auto const coordinateTransformation = GetCoordinateTransformationAuthorityFactory()->CreateFromCoordinateSystems(sourceCS, targetCS, options);
+				operation = coordinateTransformation->GetMathTransform();
+				accuracy = coordinateTransformation->GetAccuracy();
 			}
 			catch (TransformationNotFoundException const&)
 			{
@@ -1501,9 +1466,11 @@ namespace CrsKit::CoordinateTransformations
 		return CreateFromCoordinateSystems(sourceCS, targetCS, {});
 	}
 
-	auto StaticCoordinateTransformationFactory::FindTransformsGeographic3DToCompound(std::shared_ptr<GeographicCoordinateSystem> const& geographic3D, std::shared_ptr<CoordinateSystem> const& horizontalTarget, std::shared_ptr<CoordinateSystem> const& verticalTarget, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::FindTransformsGeographic3DToCompound(std::shared_ptr<GeographicCoordinateSystem> const& geographic3D, std::shared_ptr<CoordinateSystem> const& horizontalTarget, std::shared_ptr<CoordinateSystem> const& verticalTarget, CoordinateTransformationOptions const& options, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+		// Unknown for a local vertical CRS and for a step that options.resolveTransform returns.
+		std::optional<double> verticalAccuracy;
 
 		// An unknown/local target vertical: the transformation resolveTransform returns is the vertical step.
 		// ResolveUnknownCrs throws on Reject; on Identity the height passes through unchanged.
@@ -1517,7 +1484,8 @@ namespace CrsKit::CoordinateTransformations
 				geographic3D,
 				dynamic_pointer_cast<VerticalCoordinateSystem>(verticalTarget),
 				options,
-				false);
+				false,
+				verticalAccuracy);
 
 			if (!verticalTransformations.empty())
 				AppendVerticalStep(transformations, ConcatenateVertical(verticalTransformations));
@@ -1541,12 +1509,15 @@ namespace CrsKit::CoordinateTransformations
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(geographic3D, horizontalTarget, options);
 		AppendHorizontalSteps(transformations, horizontalTransformation->GetMathTransform(), verticalTarget);
 
+		accuracy = AddAccuracies(verticalAccuracy, horizontalTransformation->GetAccuracy());
 		return transformations;
 	}
 
-	auto StaticCoordinateTransformationFactory::FindTransformsCompoundToGeographic3D(std::shared_ptr<CoordinateSystem> const& horizontalSource, std::shared_ptr<CoordinateSystem> const& verticalSource, std::shared_ptr<GeographicCoordinateSystem> const& target, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::FindTransformsCompoundToGeographic3D(std::shared_ptr<CoordinateSystem> const& horizontalSource, std::shared_ptr<CoordinateSystem> const& verticalSource, std::shared_ptr<GeographicCoordinateSystem> const& target, CoordinateTransformationOptions const& options, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+		// Unknown for a local vertical CRS and for a step that options.resolveTransform returns.
+		std::optional<double> verticalAccuracy;
 		// This is the typical case of WGS 84 + EGM96 -> WGS84
 		// The vertical transformation will be the inverse of WGS84 to EGM96, so it must come after the horizontal transformation has been performed
 
@@ -1571,7 +1542,8 @@ namespace CrsKit::CoordinateTransformations
 				target,
 				dynamic_pointer_cast<VerticalCoordinateSystem>(verticalSource),
 				options,
-				true);
+				true,
+				verticalAccuracy);
 		}
 
 		if (!verticalSourceLocal && 0 == verticalTransformations.size())
@@ -1591,12 +1563,15 @@ namespace CrsKit::CoordinateTransformations
 		if (!verticalTransformations.empty())
 			AppendVerticalStep(transformations, ConcatenateVertical(verticalTransformations));
 
+		accuracy = AddAccuracies(horizontalTransformation->GetAccuracy(), verticalAccuracy);
 		return transformations;
 	}
 
-	auto StaticCoordinateTransformationFactory::FindTransformsCompoundToCompound(std::shared_ptr<CoordinateSystem> const& horizontalSource, std::shared_ptr<CoordinateSystem> const& verticalSource, std::shared_ptr<CoordinateSystem> const& horizontalTarget, std::shared_ptr<CoordinateSystem> const& verticalTarget, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::FindTransformsCompoundToCompound(std::shared_ptr<CoordinateSystem> const& horizontalSource, std::shared_ptr<CoordinateSystem> const& verticalSource, std::shared_ptr<CoordinateSystem> const& horizontalTarget, std::shared_ptr<CoordinateSystem> const& verticalTarget, CoordinateTransformationOptions const& options, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+		// Unknown when a vertical CRS is local and for a step that options.resolveTransform returns.
+		std::optional<double> verticalAccuracy;
 
 		// This is the typical case of WGS 84 / UTM Zone 30N + EGM2008 -> ED50 / UTM 30N + EGM96
 
@@ -1615,7 +1590,8 @@ namespace CrsKit::CoordinateTransformations
 				auto const verticalTransformations = LocateFromVerticalCoordinateSystems(
 					dynamic_pointer_cast<VerticalCoordinateSystem>(verticalSource),
 					dynamic_pointer_cast<VerticalCoordinateSystem>(verticalTarget),
-					options);
+					options,
+					verticalAccuracy);
 				if (!verticalTransformations.empty())
 					AppendVerticalStep(transformations, ConcatenateVertical(verticalTransformations));
 			}
@@ -1638,6 +1614,7 @@ namespace CrsKit::CoordinateTransformations
 
 		auto const horizontalTransformation = CreateFromHorizontalCoordinateSystems(horizontalSource, horizontalTarget, options);
 		auto const horizontalMathTransform = horizontalTransformation->GetMathTransform();
+		accuracy = AddAccuracies(verticalAccuracy, horizontalTransformation->GetAccuracy());
 
 		// When a two-dimensional Madrid to ED50 polynomial runs in the Madrid 1870 to ED50 direction and the vertical step changes the
 		// vertical datum, the horizontal steps precede the vertical step. The polynomial receives the source height, and the vertical
@@ -1667,8 +1644,10 @@ namespace CrsKit::CoordinateTransformations
 
 		// We also compute the inverse transformation since sometimes the inverse cannot be derived from the direct one because non-rectangular affine transforms may be generated for
 		// transform a 3D point into a 2D point, for example.
-		auto const directTransformations = FindTransformsToTransformBetween3DCrs(sourceCS, targetCS, options);
-		auto const inverseTransformations = FindTransformsToTransformBetween3DCrs(targetCS, sourceCS, options);
+		std::optional<double> accuracy;
+		std::optional<double> inverseAccuracy;
+		auto const directTransformations = FindTransformsToTransformBetween3DCrs(sourceCS, targetCS, options, accuracy);
+		auto const inverseTransformations = FindTransformsToTransformBetween3DCrs(targetCS, sourceCS, options, inverseAccuracy);
 
 		auto const directTransformation = make_shared<ConcatenatedTransform>(directTransformations);
 		auto const inverseTransformation = make_shared<ConcatenatedTransform>(inverseTransformations);
@@ -1686,13 +1665,17 @@ namespace CrsKit::CoordinateTransformations
 		// The result owns both transforms (direct via _transformation, inverse here) so the weakly
 		// cached cross-references resolve while it lives -- exact inverse both ways, no cycle, no leak.
 		transformation->SetInverseMathTransform(inverseTransformation);
+		transformation->SetAccuracy(accuracy);
 
 		return transformation;
 	}
 
-	auto StaticCoordinateTransformationFactory::FindTransformsToTransformBetween3DCrs(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options) -> vector<shared_ptr<IMathTransform>>
+	auto StaticCoordinateTransformationFactory::FindTransformsToTransformBetween3DCrs(std::shared_ptr<CoordinateSystem> const& sourceCS, std::shared_ptr<CoordinateSystem> const& targetCS, CoordinateTransformationOptions const& options, std::optional<double>& accuracy) -> vector<shared_ptr<IMathTransform>>
 	{
 		vector<shared_ptr<IMathTransform>> transformations;
+		// Unknown unless a branch below sets it: a horizontal transformation that ResolveUnknownCrs returns, two local horizontal
+		// systems and a datum shift from TOWGS84 parameters have an unknown accuracy.
+		accuracy = std::nullopt;
 
 		// CreateFromCoordinateSystems resolves the pairs with a geocentric CRS before calling this function.
 		if (nullptr != dynamic_pointer_cast<GeocentricCoordinateSystem>(sourceCS) || nullptr != dynamic_pointer_cast<GeocentricCoordinateSystem>(targetCS))
@@ -1756,7 +1739,10 @@ namespace CrsKit::CoordinateTransformations
 				if (auto const datumShift = TryCreateTowgs84Core(sourceGeographic, targetGeographic, options.towgs84RotationConvention))
 					transformations.push_back(CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems("", "", "", sourceGeographic, targetGeographic, datumShift, false)->GetMathTransform());
 				else if (HaveSameDatumAndEllipsoid(*sourceGeographic, *targetGeographic))
+				{
 					transformations.push_back(CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems("", "", "", sourceGeographic, targetGeographic, CreatePrimeMeridianChange(*sourceGeographic, *targetGeographic, 3), false)->GetMathTransform());
+					accuracy = 0.0;
+				}
 				else
 					throw TransformationNotFoundException(std::format("No transformations between the coordinate system {} and {} have been found.", sourceCS->GetName().c_str(), targetCS->GetName().c_str()));
 			}
@@ -1766,7 +1752,8 @@ namespace CrsKit::CoordinateTransformations
 					dynamic_pointer_cast<GeographicCoordinateSystem>(sourceCS),
 					horizontalTarget,
 					verticalTarget,
-					options);
+					options,
+					accuracy);
 			}
 		}
 		else if (nullptr != dynamic_pointer_cast<GeographicCoordinateSystem>(horizontalSource))
@@ -1777,7 +1764,8 @@ namespace CrsKit::CoordinateTransformations
 					horizontalSource,
 					verticalSource,
 					dynamic_pointer_cast<GeographicCoordinateSystem>(targetCS),
-					options);
+					options,
+					accuracy);
 			}
 			else
 			{
@@ -1786,7 +1774,8 @@ namespace CrsKit::CoordinateTransformations
 					verticalSource,
 					horizontalTarget,
 					verticalTarget,
-					options);
+					options,
+					accuracy);
 			}
 		}
 		else if (nullptr != dynamic_pointer_cast<ProjectedCoordinateSystem>(horizontalSource))
@@ -1797,7 +1786,8 @@ namespace CrsKit::CoordinateTransformations
 					horizontalSource,
 					verticalSource,
 					dynamic_pointer_cast<GeographicCoordinateSystem>(targetCS),
-					options);
+					options,
+					accuracy);
 			}
 			else
 			{
@@ -1806,7 +1796,8 @@ namespace CrsKit::CoordinateTransformations
 					verticalSource,
 					horizontalTarget,
 					verticalTarget,
-					options);
+					options,
+					accuracy);
 			}
 		}
 		return transformations;

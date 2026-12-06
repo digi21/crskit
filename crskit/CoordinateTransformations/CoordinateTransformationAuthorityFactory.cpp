@@ -73,7 +73,7 @@ namespace CrsKit::Epsg
 
 		// Returns the null transformation between source and target when the datums of both coordinate reference systems (CRSs)
 		// belong to the same datum ensemble of kDatumEnsembleCodesWithNullTransformation; nullptr otherwise. The transformation
-		// converts only the axes and units of the CRSs. Its remarks state the accuracy of the datum ensemble.
+		// converts only the axes and units of the CRSs. Its accuracy and its remarks state the accuracy of the datum ensemble.
 		template <typename CoordinateSystemType>
 		auto CreateNullTransformationIfSameDatumEnsemble(Epsg::IAuthorityProvider& provider, std::shared_ptr<CoordinateSystemType> const& source, std::shared_ptr<CoordinateSystemType> const& target) -> std::shared_ptr<CoordinateTransformation>
 		{
@@ -93,8 +93,15 @@ namespace CrsKit::Epsg
 			auto const name = std::format("{} to {} (null transformation within {})", provider.GetDatumName(sourceDatumCode), provider.GetDatumName(targetDatumCode), provider.GetDatumName(*datumEnsembleCode));
 			auto const remarks = std::format("The catalogue has no coordinate operation between these two realizations of the datum ensemble {} (EPSG {}); the coordinates are not shifted. Accuracy of the datum ensemble: {}.",
 				provider.GetDatumName(*datumEnsembleCode), *datumEnsembleCode, accuracy ? std::format("{} m", *accuracy) : std::string{ "not stated" });
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(name, remarks, "", source, target, nullptr, false);
+			return WithAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(name, remarks, "", source, target, nullptr, false), accuracy);
 		}
+	}
+
+	auto CoordinateTransformationAuthorityFactory::WithOperationAccuracy(std::shared_ptr<CoordinateTransformation> transformation) const -> std::shared_ptr<CoordinateTransformation>
+	{
+		if (auto const authorityCode = transformation->GetAuthorityCode(); !authorityCode.empty())
+			transformation->SetAccuracy(_provider->GetCoordinateOperationAccuracy(std::stoi(authorityCode)));
+		return transformation;
 	}
 
 	auto CoordinateTransformationAuthorityFactory::CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<GeographicCoordinateSystem> const& source, std::shared_ptr<GeographicCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformation>
@@ -172,14 +179,14 @@ namespace CrsKit::Epsg
 		if (nullptr == transformation)
 			throw runtime_error(std::format("An error was found when instantiating the transformation with authority code: {}", code));
 
-		return make_shared<CoordinateTransformation>(
+		return WithAccuracy(make_shared<CoordinateTransformation>(
 			transformationName,
 			_provider->GetCoordinateOperationDescription(code),
 			_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(code)),
 			source,
 			target,
 			inverse ? transformation->GetInverse() : transformation,
-			code);
+			code), _provider->GetCoordinateOperationAccuracy(code));
 	}
 
 	auto CoordinateTransformationAuthorityFactory::StaticCreateFromTransformationCode(int code) const -> std::shared_ptr<ICoordinateTransformation>
@@ -272,7 +279,7 @@ namespace CrsKit::Epsg
 					Affine::TransformXyzToZxy()->GetInverse() });
 		}
 
-		return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+		return WithAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 			_provider->GetCoordinateOperationName(operationCode),
 			_provider->GetCoordinateOperationDescription(operationCode),
 			_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -280,7 +287,7 @@ namespace CrsKit::Epsg
 			target,
 			mathTransform,
 			inverse,
-			operationCode);
+			operationCode), _provider->GetCoordinateOperationAccuracy(operationCode));
 	}
 
 	auto CoordinateTransformationAuthorityFactory::CreateCoordinateTransformBetweenVerticalSystems(std::shared_ptr<VerticalCoordinateSystem> const& source, std::shared_ptr<VerticalCoordinateSystem> const& target, CoordinateTransformationOptions const& options) const -> std::shared_ptr<CoordinateTransformation>
@@ -294,14 +301,14 @@ namespace CrsKit::Epsg
 		auto const sameVerticalDatum = nullptr != verticalSourceDatum && 0 == verticalSourceDatum->CompareTo(target->GetVerticalDatum());
 
 		if (CatalogueCode(*source) == CatalogueCode(*target) || sameVerticalDatum)
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				"",
 				"",
 				"",
 				source,
 				target,
 				nullptr,
-				false);
+				false));
 
 		// If there is a vertical datum change, we locate the best transformation:
 
@@ -316,7 +323,7 @@ namespace CrsKit::Epsg
 
 			auto const operationCode = ResolveOperationAlias(options.selectOperation(source->GetName(), target->GetName(), transformations));
 
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -324,14 +331,14 @@ namespace CrsKit::Epsg
 				target,
 				CreateMathTransform(operationCode),
 				false,
-				operationCode);
+				operationCode));
 		}
 
 		if (1 == transformations.size())
 		{
 			auto const operationCode = ResolveOperationAlias(transformations[0].Code);
 
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -339,7 +346,7 @@ namespace CrsKit::Epsg
 				target,
 				CreateMathTransform(operationCode),
 				false,
-				operationCode);
+				operationCode));
 		}
 
 		// There is no direct source->target operation. We try the INVERSE (target->source) and the
@@ -355,7 +362,7 @@ namespace CrsKit::Epsg
 				throw MultipleTransformationsFoundException(std::format("Multiple transformations between the {} coordinate system and the {} coordinate system were located.", target->GetAuthorityCode(), source->GetAuthorityCode()));
 
 			auto const operationCode = ResolveOperationAlias(options.selectOperation(target->GetName(), source->GetName(), inverseTransformations));
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -363,14 +370,14 @@ namespace CrsKit::Epsg
 				target,
 				CreateMathTransform(operationCode)->GetInverse(),
 				false,
-				operationCode);
+				operationCode));
 		}
 
 		if (1 == inverseTransformations.size())
 		{
 			auto const operationCode = ResolveOperationAlias(inverseTransformations[0].Code);
 
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -378,7 +385,7 @@ namespace CrsKit::Epsg
 				target,
 				CreateMathTransform(operationCode)->GetInverse(),
 				false,
-				operationCode);
+				operationCode));
 		}
 
 		throw TransformationNotFoundException(std::format("No transformations between the coordinate system {} and {} have been found.", source->GetName().c_str(), target->GetName().c_str()));
@@ -389,14 +396,14 @@ namespace CrsKit::Epsg
 		// We first check whether there is a datum change
 		if (0 == source->GetHorizontalDatum()->CompareTo(target->GetHorizontalDatum()))
 		{
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				"",
 				"",
 				"",
 				source,
 				target,
 				nullptr,
-				false);
+				false));
 		}
 
 		// If we run the following query:
@@ -500,12 +507,21 @@ namespace CrsKit::Epsg
 			{
 
 				vector<shared_ptr<IMathTransform>> steps;
+				std::optional<double> accuracy{ 0.0 };
 				if (sourceLongitudeRotation)
+				{
 					steps.push_back(sourceLongitudeRotation->GetMathTransform());
-				steps.push_back(CreateCoordinateTransformBetweenGeographicSystems(greenwichSource, greenwichTarget, options)->GetMathTransform());
+					accuracy = AddAccuracies(accuracy, sourceLongitudeRotation->GetAccuracy());
+				}
+				auto const greenwichTransformation = CreateCoordinateTransformBetweenGeographicSystems(greenwichSource, greenwichTarget, options);
+				steps.push_back(greenwichTransformation->GetMathTransform());
+				accuracy = AddAccuracies(accuracy, greenwichTransformation->GetAccuracy());
 				if (targetLongitudeRotation)
+				{
 					steps.push_back(targetLongitudeRotation->GetMathTransform()->GetInverse());
-				return make_shared<CoordinateTransformation>("", "", "", source, target, make_shared<ConcatenatedTransform>(steps));
+					accuracy = AddAccuracies(accuracy, targetLongitudeRotation->GetAccuracy());
+				}
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", source, target, make_shared<ConcatenatedTransform>(steps)), accuracy);
 			}
 
 			if (auto const nullTransformation = CreateNullTransformationWithinDatumEnsemble(source, target))
@@ -613,7 +629,7 @@ namespace CrsKit::Epsg
 
 				auto const operationCode = ResolveOperationAlias(options.selectOperation(source->GetName(), target->GetName(), transformations));
 
-				return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+				return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 					_provider->GetCoordinateOperationName(operationCode),
 					_provider->GetCoordinateOperationDescription(operationCode),
 					_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -621,12 +637,12 @@ namespace CrsKit::Epsg
 					dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
 					CreateMathTransform(operationCode),
 					true,
-					operationCode);
+					operationCode));
 			}
 
 			auto const operationCode = ResolveOperationAlias(transformations[0].Code);
 
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -634,7 +650,7 @@ namespace CrsKit::Epsg
 				dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
 				CreateMathTransform(operationCode),
 				true,
-				operationCode);
+				operationCode));
 		}
 
 		if (transformations.size() > 1)
@@ -650,7 +666,7 @@ namespace CrsKit::Epsg
 			}
 
 			auto const operationCode = ResolveOperationAlias(options.selectOperation(source->GetName(), target->GetName(), transformations));
-			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -658,11 +674,11 @@ namespace CrsKit::Epsg
 				dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
 				CreateMathTransform(operationCode),
 				false,
-				operationCode);
+				operationCode));
 		}
 
 		auto const operationCode = ResolveOperationAlias(transformations[0].Code);
-		return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
+		return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 			_provider->GetCoordinateOperationName(operationCode),
 			_provider->GetCoordinateOperationDescription(operationCode),
 			_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
@@ -670,7 +686,7 @@ namespace CrsKit::Epsg
 			dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
 			CreateMathTransform(operationCode),
 			false,
-			operationCode);
+			operationCode));
 	}
 
 	auto CoordinateTransformationAuthorityFactory::CreateFromCoordinateSystems(std::shared_ptr<CoordinateSystem> const& source, std::shared_ptr<CoordinateSystem> const& target, CoordinateTransformationOptions const& options) const -> std::shared_ptr<CoordinateTransformation>
@@ -767,27 +783,15 @@ namespace CrsKit::Epsg
 			auto const t = dynamic_pointer_cast<ProjectedCoordinateSystem>(target);
 
 			if (0 == s->CompareTo(t->GetGeographicCoordinateSystem()))
-			{
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					s,
-					t,
-					StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
-			}
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, StaticCoordinateTransformationFactory::CreateProjectionTransforms(t)), 0.0);
 
+			// The projection is a conversion: the accuracy is that of the transformation between the geographic systems.
+			auto const geographicTransformation = CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(s, *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options);
 			vector<shared_ptr<IMathTransform>> transformations;
-			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(s, *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options)->GetMathTransform());
+			transformations.push_back(geographicTransformation->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				s,
-				t,
-				make_shared<ConcatenatedTransform>(transformations));
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), geographicTransformation->GetAccuracy());
 		}
 
 		if (aIsProjected && bIsGeographic)
@@ -796,22 +800,19 @@ namespace CrsKit::Epsg
 			auto t = dynamic_pointer_cast<GeographicCoordinateSystem>(target);
 
 			vector<shared_ptr<IMathTransform>> transformations;
+			std::optional<double> accuracy{ 0.0 };
 
 			if (0 == t->CompareTo(s->GetGeographicCoordinateSystem()))
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
 			else
 			{
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
-				transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(t, *_provider), options)->GetMathTransform());
+				auto const geographicTransformation = CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(t, *_provider), options);
+				transformations.push_back(geographicTransformation->GetMathTransform());
+				accuracy = geographicTransformation->GetAccuracy();
 			}
 
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				s,
-				t,
-				make_shared<ConcatenatedTransform>(transformations));
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), accuracy);
 		}
 
 		if (aIsProjected && bIsProjected)
@@ -827,27 +828,16 @@ namespace CrsKit::Epsg
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
-				return make_shared<CoordinateTransformation>(
-					"",
-					"",
-					"",
-					s,
-					t,
-					make_shared<ConcatenatedTransform>(transformations));
+				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), 0.0);
 			}
 
 			vector<shared_ptr<IMathTransform>> transformations;
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
-			transformations.push_back(CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options)->GetMathTransform());
+			auto const geographicTransformation = CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options);
+			transformations.push_back(geographicTransformation->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				s,
-				t,
-				make_shared<ConcatenatedTransform>(transformations));
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), geographicTransformation->GetAccuracy());
 		}
 
 		if (aIsGeographic && bIsGeographic)
@@ -934,24 +924,24 @@ namespace CrsKit::Epsg
 		operationCode = ResolveOperationAlias(operationCode);
 		if (inverse)
 		{
-			return make_shared<CoordinateTransformation>(
+			return WithOperationAccuracy(make_shared<CoordinateTransformation>(
 				_provider->GetCoordinateOperationName(operationCode),
 				_provider->GetCoordinateOperationDescription(operationCode),
 				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
 				target,
 				source,
 				CreateMathTransform(operationCode)->GetInverse(),
-				operationCode);
+				operationCode));
 		}
 
-		return make_shared<CoordinateTransformation>(
+		return WithOperationAccuracy(make_shared<CoordinateTransformation>(
 			_provider->GetCoordinateOperationName(operationCode),
 			_provider->GetCoordinateOperationDescription(operationCode),
 			_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
 			source,
 			target,
 			CreateMathTransform(operationCode),
-			operationCode);
+			operationCode));
 	}
 
 	auto CoordinateTransformationAuthorityFactory::CreateFromCoordinateSystems(std::shared_ptr<CoordinateSystem> const& source, std::shared_ptr<CoordinateSystem> const& target) const -> std::shared_ptr<ICoordinateTransformation>
@@ -978,31 +968,11 @@ namespace CrsKit::Epsg
 	auto CoordinateTransformationAuthorityFactory::CreateCoordinateTransformWithinSameCrs(std::shared_ptr<HorizontalCoordinateSystem> const& source, std::shared_ptr<HorizontalCoordinateSystem> const& target) -> std::shared_ptr<CoordinateTransformation>
 	{
 		if (source->GetAxis(0).GetOrientation() == target->GetAxis(0).GetOrientation() && source->GetAxis(1).GetOrientation() == target->GetAxis(1).GetOrientation())
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				source,
-				target,
-				Affine::AffineMainDiagonalTransform(1.0, source->GetDimension()));
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", source, target, Affine::AffineMainDiagonalTransform(1.0, source->GetDimension())), 0.0);
 
 		if (3 == source->GetDimension())
-		{
-			return make_shared<CoordinateTransformation>(
-				"",
-				"",
-				"",
-				source,
-				target,
-				Affine::TransformXyzToYxz());
-		}
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", source, target, Affine::TransformXyzToYxz()), 0.0);
 
-		return make_shared<CoordinateTransformation>(
-			"",
-			"",
-			"",
-			source,
-			target,
-			Affine::AffineSwapAxesTransform(2));
+		return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", source, target, Affine::AffineSwapAxesTransform(2)), 0.0);
 	}
 }

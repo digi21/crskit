@@ -297,6 +297,25 @@ TEST(CApiTransformation, Ed50UtmToEtrs89UtmWithHelmert1588AndItsInverse)
 		EXPECT_EQ(transformed[i], transformedAgain[i]) << i;
 }
 
+// ETRS89-ESP [REGENTE] geographic 3D (EPSG 11130) to ETRS89 geocentric (EPSG 4936): the catalogue has no operation between
+// the datums, both in the ETRS89 datum ensemble, so the transformation uses no EPSG operation and its accuracy is the
+// accuracy of the ensemble, 0.1 metres. The inverse keeps the accuracy.
+TEST(CApiTransformation, NullTransformationWithinTheEtrs89EnsembleHasTheEnsembleAccuracy)
+{
+	auto const regente = CreateFromEpsg(11130);
+	auto const geocentric = CreateFromEpsg(4936);
+	auto const transformation = CreateTransformation(regente.get(), geocentric.get(), 0);
+	ASSERT_NE(nullptr, transformation);
+	auto const info = TransformationInfo(transformation.get());
+	EXPECT_EQ(0, info.operation_epsg_code);
+	EXPECT_DOUBLE_EQ(0.1, info.accuracy);
+
+	crskit_transformation* inverseHandle{};
+	ASSERT_EQ(CRSKIT_OK, crskit_transformation_create_inverse(transformation.get(), &inverseHandle)) << LastErrorMessage();
+	Transformation const inverse{ inverseHandle };
+	EXPECT_DOUBLE_EQ(0.1, TransformationInfo(inverse.get()).accuracy);
+}
+
 TEST(CApiTransformation, HandlesCanBeReleasedInAnyOrder)
 {
 	auto ed50 = CreateFromEpsg(4230);
@@ -326,7 +345,8 @@ TEST(CApiTransformation, ConversionWithoutDatumChange)
 	auto const info = TransformationInfo(conversion.get());
 	EXPECT_EQ(0, info.operation_epsg_code);
 	EXPECT_EQ(0, info.is_identity);
-	EXPECT_TRUE(std::isnan(info.accuracy));
+	// A conversion without a change of datum has an accuracy of 0 metres.
+	EXPECT_EQ(0.0, info.accuracy);
 
 	auto const identity = CreateTransformation(etrs89.get(), etrs89.get(), 0);
 	EXPECT_EQ(1, TransformationInfo(identity.get()).is_identity);

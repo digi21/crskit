@@ -103,5 +103,9 @@ namespace CrsKit::Epsg
 		// Accuracy of the datum ensemble datumEnsembleCode in metres (EPSG ENSEMBLE_ACCURACY); std::nullopt when the catalogue has
 		// no datum ensemble with that code or states no accuracy. Default: std::nullopt.
 		[[nodiscard]] virtual auto GetDatumEnsembleAccuracy([[maybe_unused]] int datumEnsembleCode) -> std::optional<double> { return std::nullopt; }
+
+		// Accuracy of the coordinate operation operationCode in metres (EPSG COORD_OP_ACCURACY); std::nullopt when the catalogue
+		// has no operation with that code or states no accuracy. Default: std::nullopt.
+		[[nodiscard]] virtual auto GetCoordinateOperationAccuracy([[maybe_unused]] int operationCode) -> std::optional<double> { return std::nullopt; }
 	};
 }

@@ -191,10 +191,7 @@ extern "C"
 			info.target_dimension = handle->mathTransform->GetTargetDimension();
 			info.operation_epsg_code = usedCode;
 			info.is_identity = handle->mathTransform->GetIsIdentity() ? 1 : 0;
-			info.accuracy = kNaN;
-			for (auto const& candidate : candidates)
-				if (candidate.Code == usedCode)
-					info.accuracy = candidate.Accuracy.value_or(kNaN);
+			info.accuracy = created->GetAccuracy().value_or(kNaN);
 
 			*transformation = handle.release();
 			return CRSKIT_OK;

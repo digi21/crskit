@@ -43,6 +43,10 @@ namespace CrsKit::Epsg
 		// Reference System 1989 (ETRS89, EPSG 6258) or both belong to that of the World Geodetic System 1984 (WGS 84, EPSG 6326),
 		// as IAuthorityProvider::IsDatumInDatumEnsemble decides. Returns nullptr otherwise. The callers use it only when the
 		// catalogue has no coordinate operation between the two coordinate reference systems.
+		// Sets the accuracy of transformation to the accuracy that the catalogue states for its EPSG coordinate operation, when
+		// GetAuthorityCode returns a code; otherwise keeps the accuracy of transformation. Returns transformation.
+		[[nodiscard]] auto WithOperationAccuracy(std::shared_ptr<CoordinateTransformations::CoordinateTransformation> transformation) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
+
 		[[nodiscard]] auto CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::GeographicCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 		[[nodiscard]] auto CreateNullTransformationWithinDatumEnsemble(std::shared_ptr<CoordinateSystems::GeocentricCoordinateSystem> const& source, std::shared_ptr<CoordinateSystems::GeocentricCoordinateSystem> const& target) const -> std::shared_ptr<CoordinateTransformations::CoordinateTransformation>;
 

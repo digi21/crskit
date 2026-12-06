@@ -290,9 +290,14 @@ typedef struct crskit_transformation_info {
     uint32_t struct_size;
     int32_t  source_dimension;
     int32_t  target_dimension;
-    int32_t  operation_epsg_code;         /* 0 when the transformation is a conversion only */
+    int32_t  operation_epsg_code;         /* 0 when the transformation uses no EPSG transformation: a conversion only, or the
+                                             null transformation between two realizations of the ETRS89 or WGS 84 datum
+                                             ensemble that crskit uses when the catalogue has no operation between them */
     int32_t  is_identity;
-    double   accuracy;                    /* metres; NaN when unknown */
+    double   accuracy;                    /* metres: 0 for a conversion only; the accuracy of the EPSG operation; the sum of
+                                             the accuracies of the steps of a chain, such as a datum shift followed by a geoid;
+                                             the accuracy of the datum ensemble for the null transformation between two of its
+                                             realizations. NaN when the accuracy of a step is unknown. */
 } crskit_transformation_info;
 
 CRSKIT_C_API crskit_status crskit_transformation_get_info(const crskit_transformation* transformation, crskit_transformation_info* info) CRSKIT_C_NOEXCEPT;
