@@ -17,11 +17,13 @@
 #include "Algorithms/CoordinateFrameRotation.h"
 #include "Algorithms/MadridToEd50Polynomial.h"
 #include "Algorithms/GeocentricTranslationsByGridIgn.h"
+#include "../ExtensionManager.h"
 #include "ConcatenatedTransform.h"
 #include "CoordinateOperation.h"
 #include "Passthrough.h"
 
 #include <array>
+#include <charconv>
 
 using namespace CrsKit::CoordinateSystems;
 using namespace CrsKit::CoordinateTransformations;
@@ -117,6 +119,56 @@ namespace CrsKit::Epsg
 			return std::make_shared<GeocentricTranslationsByGridIgn>(std::make_shared<GeocentricTranslationGridIgn const>(gridFileName), ellipsoidOf(sourceCrsCode), ellipsoidOf(targetCrsCode), standardTranslations, interpolatesAtTarget);
 		}
 
+		// True when CreateMathTransform or CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems can create the
+		// math transform of an operation of the EPSG method methodCode: true when methodCode is handled directly by
+		// CreateMathTransform or CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems, or is registered in
+		// ExtensionManager.
+		auto IsMethodImplemented(int methodCode) -> bool
+		{
+			if (9603 == methodCode || 9606 == methodCode || 9607 == methodCode || 9636 == methodCode || kGeocentricTranslationsByGridIgnMethodCode == methodCode)
+				return true;
+			try
+			{
+				static_cast<void>(ExtensionManager::FindMathematicalOperation("EPSG", methodCode));
+				return true;
+			}
+			catch (UnsupportedFormatException const&)
+			{
+				return false;
+			}
+		}
+
+		// EPSG code of the coordinate operation of transformation, or 0 when transformation has none.
+		auto GetOperationEpsgCode(ICoordinateTransformation const& transformation) -> int
+		{
+			auto const authorityCode = transformation.GetAuthorityCode();
+			int code{};
+			auto const [end, error] = std::from_chars(authorityCode.data(), authorityCode.data() + authorityCode.size(), code);
+			return std::errc{} == error && end == authorityCode.data() + authorityCode.size() ? code : 0;
+		}
+
+		// Returns a copy of operations containing only entries whose methods IsMethodImplemented accepts. operations come from
+		// FindDatumOperationCandidates for sourceCode and targetCode, which chose the direction that has implemented operations
+		// when either has them. Throws UnsupportedFormatException naming the methods of the operations of both directions when
+		// none is implemented.
+		auto KeepImplementedOperations(Epsg::IAuthorityProvider& provider, std::vector<CoordinateOperation> const& operations, int sourceCode, int targetCode) -> std::vector<CoordinateOperation>
+		{
+			std::vector<CoordinateOperation> implementedOperations;
+			std::ranges::copy_if(operations, std::back_inserter(implementedOperations), [](CoordinateOperation const& operation) { return IsMethodImplemented(operation.MethodCode); });
+			if (!implementedOperations.empty())
+				return implementedOperations;
+
+			std::vector<int> methodCodes;
+			for (auto const& operationList : { provider.OperationCodesToTransformSystemAtoB(sourceCode, targetCode), provider.OperationCodesToTransformSystemAtoB(targetCode, sourceCode) })
+				for (auto const& operation : operationList)
+					if (std::ranges::find(methodCodes, operation.MethodCode) == methodCodes.end())
+						methodCodes.push_back(operation.MethodCode);
+			std::string methodNames;
+			for (auto const methodCode : methodCodes)
+				methodNames += std::format("{}EPSG {} '{}'", methodNames.empty() ? "" : ", ", methodCode, provider.GetAlgorithmName(methodCode));
+			throw UnsupportedFormatException{ std::format("The coordinate operations of the catalogue between the coordinate systems {} and {} use methods that crskit does not implement: {}.", sourceCode, targetCode, methodNames) };
+		}
+
 		// EPSG codes of the datum ensembles whose realizations crskit joins with a null transformation when the catalogue has no
 		// coordinate operation between them: European Terrestrial Reference System 1989 (ETRS89) and World Geodetic System 1984
 		// (WGS 84).
@@ -146,6 +198,26 @@ namespace CrsKit::Epsg
 				provider.GetDatumName(*datumEnsembleCode), *datumEnsembleCode, accuracy ? std::format("{} m", *accuracy) : std::string{ "not stated" });
 			return WithAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(name, remarks, "", source, target, nullptr, false), accuracy);
 		}
+	}
+
+	auto IsOperationImplemented(CoordinateOperation const& operation) -> bool
+	{
+		return IsMethodImplemented(operation.MethodCode);
+	}
+
+	auto FindDatumOperationCandidates(Epsg::IAuthorityProvider& provider, int sourceCode, int targetCode) -> DatumOperationCandidates
+	{
+		auto forwardOperations = provider.OperationCodesToTransformSystemAtoB(sourceCode, targetCode);
+		if (std::ranges::any_of(forwardOperations, IsOperationImplemented))
+			return { std::move(forwardOperations), false };
+
+		auto reverseOperations = provider.OperationCodesToTransformSystemAtoB(targetCode, sourceCode);
+		if (std::ranges::any_of(reverseOperations, IsOperationImplemented))
+			return { std::move(reverseOperations), true };
+
+		if (!forwardOperations.empty())
+			return { std::move(forwardOperations), false };
+		return { std::move(reverseOperations), true };
 	}
 
 	auto CoordinateTransformationAuthorityFactory::WithOperationAccuracy(std::shared_ptr<CoordinateTransformation> transformation) const -> std::shared_ptr<CoordinateTransformation>
@@ -508,17 +580,16 @@ namespace CrsKit::Epsg
 		auto const sourceForOperationLookup = CreateTwoDimensionalGeographicSystem(source, *_provider);
 		auto const targetForOperationLookup = CreateTwoDimensionalGeographicSystem(target, *_provider);
 
-		// There is a datum change. We locate the best transformation. findOperations returns the operations from sourceCode to
-		// targetCode and false or, when there are none, the operations from targetCode to sourceCode and true.
+		// There is a datum change. findOperations returns the operations of the direction that FindDatumOperationCandidates
+		// chooses, and true when they go from targetCode to sourceCode.
 		auto const findOperations = [this](int sourceCode, int targetCode) -> std::pair<std::vector<CoordinateOperation>, bool>
 		{
-			if (auto operations = _provider->OperationCodesToTransformSystemAtoB(sourceCode, targetCode); !operations.empty())
-				return { std::move(operations), false };
-			return { _provider->OperationCodesToTransformSystemAtoB(targetCode, sourceCode), true };
+			auto candidates = FindDatumOperationCandidates(*_provider, sourceCode, targetCode);
+			return { std::move(candidates.Operations), candidates.Inverse };
 		};
 
-		auto const sourceLookupCode = CatalogueCode(*sourceForOperationLookup);
-		auto const targetLookupCode = CatalogueCode(*targetForOperationLookup);
+		auto sourceLookupCode = CatalogueCode(*sourceForOperationLookup);
+		auto targetLookupCode = CatalogueCode(*targetForOperationLookup);
 		auto [transformations, inverse] = findOperations(sourceLookupCode, targetLookupCode);
 
 		// A geographic CRS without operations to the other CRS, such as EPSG 7084 (ETRS89-FRA [RGF93 v1] with longitude
@@ -534,8 +605,18 @@ namespace CrsKit::Epsg
 			auto const sourceDatumLookupCode = findDatumGeographic2DCode(sourceLookupCode);
 			auto const targetDatumLookupCode = findDatumGeographic2DCode(targetLookupCode);
 			if (sourceDatumLookupCode != sourceLookupCode || targetDatumLookupCode != targetLookupCode)
+			{
 				std::tie(transformations, inverse) = findOperations(sourceDatumLookupCode, targetDatumLookupCode);
+				sourceLookupCode = sourceDatumLookupCode;
+				targetLookupCode = targetDatumLookupCode;
+			}
 		}
+
+		// Without selectOperation, KeepImplementedOperations returns only operations whose methods crskit implements and throws
+		// UnsupportedFormatException if none is implemented. With selectOperation, the caller chooses among every operation of the
+		// direction, and an operation with a method that crskit does not implement throws UnsupportedFormatException.
+		if (!transformations.empty() && nullptr == options.selectOperation)
+			transformations = KeepImplementedOperations(*_provider, transformations, sourceLookupCode, targetLookupCode);
 
 		if (transformations.empty())
 		{
@@ -649,97 +730,48 @@ namespace CrsKit::Epsg
 		if (0 == source->GetHorizontalDatum()->CompareTo(target->GetHorizontalDatum()))
 			return StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems("", "", "", source, target, nullptr, false);
 
-		auto transformations = _provider->OperationCodesToTransformSystemAtoB(
-			CatalogueCode(*source), CatalogueCode(*target));
+		auto const sourceLookupCode = CatalogueCode(*source);
+		auto const targetLookupCode = CatalogueCode(*target);
+		auto candidates = FindDatumOperationCandidates(*_provider, sourceLookupCode, targetLookupCode);
 
-		if (0 == transformations.size())
+		if (candidates.Operations.empty())
 		{
-			transformations = _provider->OperationCodesToTransformSystemAtoB(CatalogueCode(*target), CatalogueCode(*source));
+			if (auto const nullTransformation = CreateNullTransformationWithinDatumEnsemble(source, target))
+				return nullTransformation;
 
-			if (0 == transformations.size())
-			{
-				if (auto const nullTransformation = CreateNullTransformationWithinDatumEnsemble(source, target))
-					return nullTransformation;
-
-				throw TransformationNotFoundException(
-					std::format("No transformations were found between the coordinate system {} ({}) and the coordinate system {} ({}).",
-						source->GetAuthorityCode(),
-						source->GetName().c_str(),
-						target->GetAuthorityCode(),
-						target->GetName().c_str()));
-			}
-
-			if (transformations.size() > 1)
-			{
-				if (nullptr == options.selectOperation)
-				{
-					throw MultipleTransformationsFoundException(
-						std::format("Multiple transformations were located between the {} ({}) coordinate system and the {} ({}) coordinate system.",
-							source->GetAuthorityCode(),
-							static_cast<const char*>(source->GetName().c_str()),
-							target->GetAuthorityCode(),
-							static_cast<const char*>(target->GetName().c_str())));
-				}
-
-				auto const operationCode = ResolveOperationAlias(options.selectOperation(source->GetName(), target->GetName(), transformations));
-
-				return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
-					_provider->GetCoordinateOperationName(operationCode),
-					_provider->GetCoordinateOperationDescription(operationCode),
-					_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
-					dynamic_pointer_cast<GeocentricCoordinateSystem>(source),
-					dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
-					CreateMathTransform(operationCode),
-					true,
-					operationCode));
-			}
-
-			auto const operationCode = ResolveOperationAlias(transformations[0].Code);
-
-			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
-				_provider->GetCoordinateOperationName(operationCode),
-				_provider->GetCoordinateOperationDescription(operationCode),
-				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
-				dynamic_pointer_cast<GeocentricCoordinateSystem>(source),
-				dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
-				CreateMathTransform(operationCode),
-				true,
-				operationCode));
+			throw TransformationNotFoundException(
+				std::format("No transformations were found between the coordinate system {} ({}) and the coordinate system {} ({}).",
+					source->GetAuthorityCode(),
+					source->GetName().c_str(),
+					target->GetAuthorityCode(),
+					target->GetName().c_str()));
 		}
 
-		if (transformations.size() > 1)
-		{
-			if (nullptr == options.selectOperation)
-			{
-				throw MultipleTransformationsFoundException(
-					std::format("Multiple transformations were located between the {} ({}) coordinate system and the {} ({}) coordinate system.",
-						source->GetAuthorityCode(),
-						source->GetName().c_str(),
-						target->GetAuthorityCode(),
-						target->GetName().c_str()));
-			}
+		// Without selectOperation, KeepImplementedOperations returns only operations whose methods crskit implements and throws
+		// UnsupportedFormatException if none is implemented. With selectOperation, the caller chooses among every operation of the
+		// direction.
+		if (nullptr == options.selectOperation)
+			candidates.Operations = KeepImplementedOperations(*_provider, candidates.Operations, sourceLookupCode, targetLookupCode);
 
-			auto const operationCode = ResolveOperationAlias(options.selectOperation(source->GetName(), target->GetName(), transformations));
-			return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
-				_provider->GetCoordinateOperationName(operationCode),
-				_provider->GetCoordinateOperationDescription(operationCode),
-				_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
-				dynamic_pointer_cast<GeocentricCoordinateSystem>(source),
-				dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
-				CreateMathTransform(operationCode),
-				false,
-				operationCode));
+		if (candidates.Operations.size() > 1 && nullptr == options.selectOperation)
+		{
+			throw MultipleTransformationsFoundException(
+				std::format("Multiple transformations were located between the {} ({}) coordinate system and the {} ({}) coordinate system.",
+					source->GetAuthorityCode(),
+					source->GetName().c_str(),
+					target->GetAuthorityCode(),
+					target->GetName().c_str()));
 		}
 
-		auto const operationCode = ResolveOperationAlias(transformations[0].Code);
+		auto const operationCode = ResolveOperationAlias(candidates.Operations.size() > 1 ? options.selectOperation(source->GetName(), target->GetName(), candidates.Operations) : candidates.Operations[0].Code);
 		return WithOperationAccuracy(StaticCoordinateTransformationFactory::CreateAxisUnitChangeAndMathOperationTransformBetweenCoordinateSystems(
 			_provider->GetCoordinateOperationName(operationCode),
 			_provider->GetCoordinateOperationDescription(operationCode),
 			_provider->GetAreaName(_provider->GetCoordinateOperationAreaOfUse(operationCode)),
-			dynamic_pointer_cast<GeocentricCoordinateSystem>(source),
-			dynamic_pointer_cast<GeocentricCoordinateSystem>(target),
+			source,
+			target,
 			CreateMathTransform(operationCode),
-			false,
+			candidates.Inverse,
 			operationCode));
 	}
 
@@ -839,13 +871,14 @@ namespace CrsKit::Epsg
 			if (0 == s->CompareTo(t->GetGeographicCoordinateSystem()))
 				return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, StaticCoordinateTransformationFactory::CreateProjectionTransforms(t)), 0.0);
 
-			// The projection is a conversion: the accuracy is that of the transformation between the geographic systems.
+			// The projection is a conversion: the accuracy and the operation code are those of the transformation between the
+			// geographic systems.
 			auto const geographicTransformation = CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(s, *_provider), CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(t->GetGeographicCoordinateSystem()), *_provider), options);
 			vector<shared_ptr<IMathTransform>> transformations;
 			transformations.push_back(geographicTransformation->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
-			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), geographicTransformation->GetAccuracy());
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations), GetOperationEpsgCode(*geographicTransformation)), geographicTransformation->GetAccuracy());
 		}
 
 		if (aIsProjected && bIsGeographic)
@@ -855,6 +888,7 @@ namespace CrsKit::Epsg
 
 			vector<shared_ptr<IMathTransform>> transformations;
 			std::optional<double> accuracy{ 0.0 };
+			int operationCode{};
 
 			if (0 == t->CompareTo(s->GetGeographicCoordinateSystem()))
 				transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(s)->GetInverse());
@@ -864,9 +898,10 @@ namespace CrsKit::Epsg
 				auto const geographicTransformation = CreateCoordinateTransformBetweenGeographicSystems(CreateTwoDimensionalGeographicSystem(dynamic_pointer_cast<GeographicCoordinateSystem>(s->GetGeographicCoordinateSystem()), *_provider), CreateTwoDimensionalGeographicSystem(t, *_provider), options);
 				transformations.push_back(geographicTransformation->GetMathTransform());
 				accuracy = geographicTransformation->GetAccuracy();
+				operationCode = GetOperationEpsgCode(*geographicTransformation);
 			}
 
-			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), accuracy);
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations), operationCode), accuracy);
 		}
 
 		if (aIsProjected && bIsProjected)
@@ -891,7 +926,7 @@ namespace CrsKit::Epsg
 			transformations.push_back(geographicTransformation->GetMathTransform());
 			transformations.push_back(StaticCoordinateTransformationFactory::CreateProjectionTransforms(t));
 
-			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations)), geographicTransformation->GetAccuracy());
+			return WithAccuracy(make_shared<CoordinateTransformation>("", "", "", s, t, make_shared<ConcatenatedTransform>(transformations), GetOperationEpsgCode(*geographicTransformation)), geographicTransformation->GetAccuracy());
 		}
 
 		if (aIsGeographic && bIsGeographic)

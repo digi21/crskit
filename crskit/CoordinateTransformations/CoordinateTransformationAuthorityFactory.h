@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "../CrsKitExport.h"
 #include "../CoordinateSystems/GeocentricCoordinateSystem.h"
@@ -11,6 +12,28 @@
 
 namespace CrsKit::Epsg
 {
+	// Catalogue operations between two coordinate reference systems considered for a datum change, and whether the
+	// transformation applies their inverse.
+	struct DatumOperationCandidates final
+	{
+		// The operations of the chosen direction, in the order of the catalogue.
+		std::vector<CoordinateTransformations::CoordinateOperation> Operations;
+		// False when Operations go from the source to the target CRS; true when they go from the target to the source CRS, so
+		// that the transformation applies their inverse.
+		bool Inverse{};
+	};
+
+	// True when crskit can create the math transform of operation: the factory handles operation.MethodCode directly or the
+	// mathematical operation registry contains an implementation of that method.
+	[[nodiscard]] _modeCrsKit auto IsOperationImplemented(CoordinateTransformations::CoordinateOperation const& operation) -> bool;
+
+	// Returns the operations from sourceCode to targetCode when at least one is implemented (IsOperationImplemented); otherwise
+	// the operations from targetCode to sourceCode when at least one of them is implemented; otherwise the operations from
+	// sourceCode to targetCode when there are any, or else those from targetCode to sourceCode. The result holds every
+	// operation of the chosen direction, implemented or not, and is empty only when the catalogue has no operation in either
+	// direction. The factory and crskit_list_operations use this function to choose the search direction.
+	[[nodiscard]] _modeCrsKit auto FindDatumOperationCandidates(Epsg::IAuthorityProvider& provider, int sourceCode, int targetCode) -> DatumOperationCandidates;
+
 	class _modeCrsKit CoordinateTransformationAuthorityFactory final
 	: public CoordinateTransformations::ICoordinateTransformationAuthorityFactory
 	{

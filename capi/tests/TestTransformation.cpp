@@ -245,6 +245,81 @@ TEST(CApiTransformation, OperationCodeThatDoesNotJoinTheCrsIsNotApplicable)
 	EXPECT_EQ(CRSKIT_E_INVALID_ARGUMENT, crskit_transformation_create(ed50.get(), etrs89.get(), -5, &transformation));
 }
 
+// ETRS89-NOR [EUREF89] (EPSG 10875) and EUREF89 / NTM zone 5 (EPSG 5105) to NGO 1948 (EPSG 4273): the only operation from 10875
+// to 4273, 10854, uses EPSG method 1145, which crskit does not implement, so the transformation applies the inverse of the
+// operation 1653 from 4273 to 10875. The list holds 1653 and not 10854; the transformation created with operation code 0 and
+// the one created with operation code 1653 report 1653 and its accuracy.
+TEST(CApiTransformation, UsesInverseOperationWhenForwardMethodsAreUnimplemented)
+{
+	auto const target = CreateFromEpsg(4273);
+	for (auto const sourceCode : { 10875, 5105 })
+	{
+		auto const source = CreateFromEpsg(sourceCode);
+		auto const operations = ListOperations(source.get(), target.get());
+		EXPECT_EQ(nullptr, FindOperation(operations, 10854)) << sourceCode;
+		auto const* applied = FindOperation(operations, 1653);
+		ASSERT_NE(nullptr, applied) << sourceCode;
+		EXPECT_FALSE(std::isnan(applied->accuracy));
+
+		auto const byDefault = CreateTransformation(source.get(), target.get(), 0);
+		ASSERT_NE(nullptr, byDefault) << sourceCode;
+		auto const defaultInfo = TransformationInfo(byDefault.get());
+		EXPECT_EQ(1653, defaultInfo.operation_epsg_code) << sourceCode;
+		EXPECT_EQ(applied->accuracy, defaultInfo.accuracy) << sourceCode;
+
+		auto const requested = CreateTransformation(source.get(), target.get(), 1653);
+		ASSERT_NE(nullptr, requested) << sourceCode;
+		auto const requestedInfo = TransformationInfo(requested.get());
+		EXPECT_EQ(1653, requestedInfo.operation_epsg_code) << sourceCode;
+		EXPECT_EQ(applied->accuracy, requestedInfo.accuracy) << sourceCode;
+
+		// The operation 10854 is not a candidate.
+		crskit_transformation* transformation{};
+		EXPECT_EQ(CRSKIT_E_OPERATION_NOT_APPLICABLE, crskit_transformation_create(source.get(), target.get(), 10854, &transformation)) << sourceCode;
+		EXPECT_EQ(nullptr, transformation);
+	}
+}
+
+// IGS08 geocentric (EPSG 6934) to IGRS (EPSG 3887): of the operations 6935 (method 1061, not implemented) and 6936 (method
+// 1033), crskit_transformation_create with operation code 0 uses 6936 instead of returning CRSKIT_E_MULTIPLE_TRANSFORMATIONS.
+TEST(CApiTransformation, GeocentricOperationOfAnImplementedMethodNeedsNoOperationCode)
+{
+	auto const source = CreateFromEpsg(6934);
+	auto const target = CreateFromEpsg(3887);
+	auto const transformation = CreateTransformation(source.get(), target.get(), 0);
+	ASSERT_NE(nullptr, transformation);
+	EXPECT_EQ(6936, TransformationInfo(transformation.get()).operation_epsg_code);
+
+	// crskit_transformation_create accepts operation code 6936 although crskit_list_operations, which holds the operations
+	// between the geographic CRSs of the datums, does not list it; it returns CRSKIT_E_OPERATION_NOT_APPLICABLE for code 1588.
+	auto const requested = CreateTransformation(source.get(), target.get(), 6936);
+	ASSERT_NE(nullptr, requested);
+	EXPECT_EQ(6936, TransformationInfo(requested.get()).operation_epsg_code);
+	crskit_transformation* unrelated{};
+	EXPECT_EQ(CRSKIT_E_OPERATION_NOT_APPLICABLE, crskit_transformation_create(source.get(), target.get(), 1588, &unrelated));
+	EXPECT_EQ(nullptr, unrelated);
+}
+
+// ETRS89-FRA [RGF93 v1] with longitude first (EPSG 7084) to WGS 84 (EPSG 4326): the catalogue has no operation for 7084, so the
+// factory uses operation 1671 of the geographic 2D CRS associated with the datum of EPSG 7084, which the list for the pair does
+// not show. crskit_transformation_create accepts code 1671 and returns CRSKIT_E_OPERATION_NOT_APPLICABLE for code 1588.
+TEST(CApiTransformation, OperationOfTheDatumGeographicCrsCanBeRequested)
+{
+	auto const source = CreateFromEpsg(7084);
+	auto const target = CreateFromEpsg(4326);
+	EXPECT_TRUE(ListOperations(source.get(), target.get()).empty());
+	auto const byDefault = CreateTransformation(source.get(), target.get(), 0);
+	ASSERT_NE(nullptr, byDefault);
+	EXPECT_EQ(1671, TransformationInfo(byDefault.get()).operation_epsg_code);
+
+	auto const requested = CreateTransformation(source.get(), target.get(), 1671);
+	ASSERT_NE(nullptr, requested);
+	EXPECT_EQ(1671, TransformationInfo(requested.get()).operation_epsg_code);
+	crskit_transformation* unrelated{};
+	EXPECT_EQ(CRSKIT_E_OPERATION_NOT_APPLICABLE, crskit_transformation_create(source.get(), target.get(), 1588, &unrelated));
+	EXPECT_EQ(nullptr, unrelated);
+}
+
 TEST(CApiTransformation, MissingGridFile)
 {
 	auto const ed50 = CreateFromEpsg(4230);

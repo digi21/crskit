@@ -273,8 +273,12 @@ typedef struct crskit_operation_info {
     double   south_latitude, north_latitude, west_longitude, east_longitude;  /* NaN when the extent has no bounds */
 } crskit_operation_info;
 
-/* Non-deprecated EPSG transformations from the geographic 2D CRS of the datum of source to that of target, or, when there
-   are none, from target to source; the candidates that crskit_transformation_create chooses from. Writes
+/* Non-deprecated EPSG transformations from the geographic 2D CRS of the datum of source to that of target whose method crskit
+   implements; when none of them is implemented, those from target to source whose method crskit implements; the candidates
+   that crskit_transformation_create chooses from. When no operation in either direction is implemented, the operations of the
+   first direction that has any, which crskit_transformation_create cannot create. The list does not show the operations
+   catalogued on geocentric CRSs or on the geographic 2D CRS of the datum of a CRS that has no operation of its own.
+   Writes
    min(count, capacity) items; *count receives the total. operations may be NULL when capacity is 0; otherwise
    operations[0].struct_size gives the stride between items; see Structures. */
 CRSKIT_C_API crskit_status crskit_list_operations(const crskit_crs* source, const crskit_crs* target,
@@ -282,8 +286,10 @@ CRSKIT_C_API crskit_status crskit_list_operations(const crskit_crs* source, cons
 CRSKIT_C_API crskit_status crskit_operation_get_name(int32_t operation_epsg_code, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
 /* Name of the extent of the operation; empty when the operation has no extent. */
 CRSKIT_C_API crskit_status crskit_operation_get_area_of_use_name(int32_t operation_epsg_code, char* buffer, size_t buffer_size, size_t* required_size) CRSKIT_C_NOEXCEPT;
-/* operation_epsg_code 0: the only candidate, or CRSKIT_E_MULTIPLE_TRANSFORMATIONS when there are several. A code that is not
-   among the candidates of crskit_list_operations returns CRSKIT_E_OPERATION_NOT_APPLICABLE. */
+/* operation_epsg_code 0: the only candidate, or CRSKIT_E_MULTIPLE_TRANSFORMATIONS when there are several.
+   crskit_transformation_create returns CRSKIT_E_OPERATION_NOT_APPLICABLE when operation_epsg_code is neither offered for
+   selection among the operations of the two CRSs nor the code of the operation that operation_epsg_code 0 uses; that last code
+   is accepted even when crskit_list_operations does not list it. */
 CRSKIT_C_API crskit_status crskit_transformation_create(const crskit_crs* source, const crskit_crs* target,
     int32_t operation_epsg_code, crskit_transformation** transformation) CRSKIT_C_NOEXCEPT;
 

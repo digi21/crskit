@@ -13,8 +13,10 @@ using namespace CrsKitC;
 
 namespace
 {
-	// The candidates of the factory for a datum change: the operations from the geographic 2D CRS of source to that of
-	// target, or, when there are none, from target to source.
+	// The candidates of the factory for a datum change, the operations that it chooses among without selectOperation: those of
+	// FindDatumOperationCandidates between the geographic 2D CRS of source and that of target, without the operations whose
+	// method crskit does not implement. When none is implemented, every operation of the direction that the factory chooses,
+	// so that the caller sees the methods; crskit_transformation_create fails for them.
 	auto ListCandidateOperations(LibraryState& state, crskit_crs const& source, crskit_crs const& target) -> std::vector<CoordinateOperation>
 	{
 		auto const sourceCode = source.info.geographic_epsg_code;
@@ -22,9 +24,9 @@ namespace
 		if (0 == sourceCode || 0 == targetCode || sourceCode == targetCode)
 			return {};
 
-		auto operations = state.provider->OperationCodesToTransformSystemAtoB(sourceCode, targetCode);
-		if (operations.empty())
-			operations = state.provider->OperationCodesToTransformSystemAtoB(targetCode, sourceCode);
+		auto operations = Epsg::FindDatumOperationCandidates(*state.provider, sourceCode, targetCode).Operations;
+		if (std::ranges::any_of(operations, Epsg::IsOperationImplemented))
+			std::erase_if(operations, [](CoordinateOperation const& operation) { return !Epsg::IsOperationImplemented(operation); });
 		return operations;
 	}
 
@@ -86,8 +88,9 @@ namespace
 		std::optional<int> selectedCode;
 		if (0 != operationEpsgCode)
 		{
-			if (!ContainsOperation(candidates, operationEpsgCode))
-				throw notApplicable();
+			// The operations that the factory offers decide whether the code applies, not the candidates of the list, which hold
+			// only the operations between the geographic CRSs of the datums. The check after creation rejects the requested code when
+			// selectOperation did not receive it and the created transformation has another code.
 			options.selectOperation = [&](std::string const&, std::string const&, std::vector<CoordinateOperation> const& operations) -> int
 			{
 				if (!ContainsOperation(operations, operationEpsgCode))
