@@ -16,6 +16,7 @@
 #include "Algorithms/PositionVectorTransformation.h"
 #include "Algorithms/CoordinateFrameRotation.h"
 #include "Algorithms/MadridToEd50Polynomial.h"
+#include "Algorithms/GeocentricTranslationsByGridIgn.h"
 #include "ConcatenatedTransform.h"
 #include "CoordinateOperation.h"
 #include "Passthrough.h"
@@ -64,6 +65,56 @@ namespace CrsKit::Epsg
 			geographic2D->SetAxis(0, geographicSystem->GetAxis(0));
 			geographic2D->SetAxis(1, geographicSystem->GetAxis(1));
 			return geographic2D;
+		}
+
+		// EPSG method code of Geocentric translations (geog2D domain) by grid (IGN).
+		constexpr int kGeocentricTranslationsByGridIgnMethodCode = 1087;
+
+		// Returns the math transform of the EPSG operation operationCode, whose method is 1087. The parameters of the operation
+		// give the interpolation coordinate reference system (CRS) (EPSG parameter 1048), the standard transformation T0 (1062),
+		// which must use geocentric translations (EPSG method 9603 or 1031), and the grid file (8727). Throws
+		// UnsupportedFormatException when a parameter is missing, when T0 uses another method, or when the interpolation CRS has
+		// neither the source datum nor the target datum.
+		auto CreateGeocentricTranslationsByGridIgn(Epsg::IAuthorityProvider& provider, int operationCode) -> std::shared_ptr<IMathTransform>
+		{
+			int interpolationCrsCode{};
+			int standardTransformationCode{};
+			std::string gridFileName;
+			for (auto const& [parameterCode, value] : provider.GetOperationParameters(operationCode, kGeocentricTranslationsByGridIgnMethodCode))
+			{
+				if (1048 == parameterCode && std::holds_alternative<double>(value))
+					interpolationCrsCode = static_cast<int>(std::get<double>(value));
+				else if (1062 == parameterCode && std::holds_alternative<double>(value))
+					standardTransformationCode = static_cast<int>(std::get<double>(value));
+				else if (8727 == parameterCode && std::holds_alternative<std::string>(value))
+					gridFileName = std::get<std::string>(value);
+			}
+			if (0 == interpolationCrsCode || 0 == standardTransformationCode || gridFileName.empty())
+				throw UnsupportedFormatException{ std::format("The EPSG operation {} lacks the interpolation CRS, the standard transformation or the grid file of the method Geocentric translations by grid (IGN).", operationCode) };
+
+			auto const standardTransformationMethodCode = provider.GetAlgorithmCodeForOperation(standardTransformationCode);
+			if (9603 != standardTransformationMethodCode && 1031 != standardTransformationMethodCode)
+				throw UnsupportedFormatException{ std::format("The standard transformation {} of the EPSG operation {} uses the method {}, not geocentric translations.", standardTransformationCode, operationCode, standardTransformationMethodCode) };
+			auto const standardParameters = provider.GetTransformationParameters(standardTransformationCode, standardTransformationMethodCode);
+			if (standardParameters.size() < 3 || !std::holds_alternative<double>(standardParameters[0]) || !std::holds_alternative<double>(standardParameters[1]) || !std::holds_alternative<double>(standardParameters[2]))
+				throw UnsupportedFormatException{ std::format("The standard transformation {} of the EPSG operation {} lacks its three translations.", standardTransformationCode, operationCode) };
+			std::array const standardTranslations{ std::get<double>(standardParameters[0]), std::get<double>(standardParameters[1]), std::get<double>(standardParameters[2]) };
+
+			auto const sourceCrsCode = provider.GetCoordinateOperationSourceCrs(operationCode);
+			auto const targetCrsCode = provider.GetCoordinateOperationTargetCrs(operationCode);
+			auto const interpolationDatumCode = provider.GetDatumCodeForCrs(interpolationCrsCode);
+			auto const interpolatesAtTarget = interpolationDatumCode == provider.GetDatumCodeForCrs(targetCrsCode);
+			if (!interpolatesAtTarget && interpolationDatumCode != provider.GetDatumCodeForCrs(sourceCrsCode))
+				throw UnsupportedFormatException{ std::format("The interpolation CRS {} of the EPSG operation {} has neither the source datum nor the target datum.", interpolationCrsCode, operationCode) };
+
+			auto const ellipsoidOf = [](int crsCode)
+			{
+				auto const geographic = std::dynamic_pointer_cast<GeographicCoordinateSystem>(GetCoordinateSystemAuthorityFactory()->CreateCoordinateSystem(crsCode));
+				if (nullptr == geographic)
+					throw UnsupportedFormatException{ std::format("The coordinate reference system {} of an operation of the method Geocentric translations by grid (IGN) is not geographic.", crsCode) };
+				return geographic->GetHorizontalDatum()->GetEllipsoid();
+			};
+			return std::make_shared<GeocentricTranslationsByGridIgn>(std::make_shared<GeocentricTranslationGridIgn const>(gridFileName), ellipsoidOf(sourceCrsCode), ellipsoidOf(targetCrsCode), standardTranslations, interpolatesAtTarget);
 		}
 
 		// EPSG codes of the datum ensembles whose realizations crskit joins with a null transformation when the catalogue has no
@@ -143,10 +194,13 @@ namespace CrsKit::Epsg
 	{
 		code = ResolveOperationAlias(code);
 		auto const algorithmCode = _provider->GetAlgorithmCodeForOperation(code);
-		auto const projection = GetCoordinateSystemAuthorityFactory()->CreateProjection(code, algorithmCode);
 
 		try
 		{
+			if (kGeocentricTranslationsByGridIgnMethodCode == algorithmCode)
+				return CreateGeocentricTranslationsByGridIgn(*_provider, code);
+
+			auto const projection = GetCoordinateSystemAuthorityFactory()->CreateProjection(code, algorithmCode);
 			return MathTransformFactory::CreateParameterizedTransform(projection->GetClassName(), projection->GetParameters(), false);
 		}
 		catch (GridFileNotFoundException const& e)
