@@ -3113,5 +3113,15 @@
     "files": {
       "SPED2ETV2.gsb": "https://digi21.blob.core.windows.net/geodetic-grids/SPED2ETV2.gsb"
     }
+  },
+  {
+    "match": "gr3df97a.txt",
+    "name": "IGN France (Institut national de l'information géographique et forestière)",
+    "url": "https://geodesie.ign.fr/index.php?page=grilles",
+    "attribution": "© IGN (Institut national de l'information géographique et forestière), Licence Ouverte / Open Licence (Etalab)",
+    "fileBase": "https://digi21.blob.core.windows.net/geodetic-grids/",
+    "files": {
+      "gr3df97a.txt": "https://digi21.blob.core.windows.net/geodetic-grids/gr3df97a.txt"
+    }
   }
 ]
