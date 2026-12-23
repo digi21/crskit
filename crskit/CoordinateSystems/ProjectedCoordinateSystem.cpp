@@ -37,6 +37,8 @@ namespace CrsKit::CoordinateSystems
 			axis[0] = AxisInfo("X", AxisOrientationEnum::East);
 			axis[1] = AxisInfo("Y", AxisOrientationEnum::North);
 		}
+		if (axis.size() < 2)
+			throw WktParseException(std::format("A PROJCS requires at least 2 AXIS elements; found {}.", axis.size()));
 
 		if (auto const alias = FindCrsAlias(tokenPROJCS))
 			return GetCoordinateSystemAuthorityFactory()->CreateProjectedCoordinateSystem(*alias, axis);

@@ -94,6 +94,8 @@ namespace CrsKit::CoordinateSystems
 			axis[0] = AxisInfo("Lon", AxisOrientationEnum::East);
 			axis[1] = AxisInfo("Lat", AxisOrientationEnum::North);
 		}
+		if (axis.size() != 2 && axis.size() != 3)
+			throw WktParseException(std::format("A GEOGCS requires 2 or 3 AXIS elements; found {}.", axis.size()));
 
 		std::vector<AnyUnit> units;
 		if (axis.size() == 2)
