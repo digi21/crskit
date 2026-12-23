@@ -489,6 +489,34 @@ TEST(GridFile, GtxSyntheticGridIsReadAndInterpolated)
 	fs::remove(dir, ec);
 }
 
+// A GTX node with the value -88.8888 or with a magnitude greater than 1000 m has no data: where it has a weight
+// greater than 0 the transform throws, and it does not take part in the undulation of a point on another node.
+TEST(GridFile, GtxThrowsWhereANodeWithoutDataHasPositiveWeight)
+{
+	TemporaryDataDirectory const directory{ "crskit_no_data_gtx" };
+
+	for (float const noDataUndulation : { -88.8888f, -2147479936.0f, 1e30f })
+	{
+		{
+			std::ofstream os{ directory.directoryPath / "nodata.gtx", std::ios::binary };
+			for (double const headerValue : { 40.0, 0.0, 1.0, 1.0 })         // south latitude, west longitude and the two steps
+				writeBigEndian(os, headerValue);
+			writeBigEndian<std::int32_t>(os, 2);                             // rows
+			writeBigEndian<std::int32_t>(os, 3);                             // columns
+			for (float const undulation : { 10.0f, -88.8887f, 30.0f })       // row of latitude 40 degrees, west to east
+				writeBigEndian(os, undulation);
+			for (float const undulation : { 40.0f, 50.0f, noDataUndulation })  // row of latitude 41 degrees, west to east
+				writeBigEndian(os, undulation);
+		}
+		auto const gtxTransform = GetMathTransformFactory()->CreateFromWkt(
+			R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightGtx",PARAMETER["geoid_model_file","nodata.gtx"]])WKT");
+
+		EXPECT_THROW(static_cast<void>(undulationAt(gtxTransform, 1.5, 40.5)), CoordinateOutsideDomainException) << noDataUndulation;
+		EXPECT_NEAR(50.0, undulationAt(gtxTransform, 1.0, 41.0), 1e-5) << noDataUndulation;
+		EXPECT_NEAR(-88.8887, undulationAt(gtxTransform, 1.0, 40.0), 1e-5) << noDataUndulation;
+	}
+}
+
 // A GRAVSOFT text grid is read north row first and west to east, whatever its line structure, and is bilinearly
 // interpolated. Every node has a different height, so a flipped or transposed grid gives other values.
 TEST(GridFile, GravsoftSyntheticGridIsReadAndInterpolated)

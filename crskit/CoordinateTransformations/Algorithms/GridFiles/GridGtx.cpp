@@ -4,9 +4,11 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <ranges>
 
@@ -19,6 +21,16 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 	{
 		// GTX header: 4 float64 + 2 int32, all big-endian = 40 bytes; data is rows*cols float32.
 		constexpr std::size_t GTX_HEADER_BYTES = 4 * sizeof(double) + 2 * sizeof(std::int32_t);
+
+		// The format marks a node without data with NoDataUndulationMetres. Some grids mark it with other values,
+		// whose magnitude is greater than MaximumUndulationMagnitudeMetres.
+		constexpr float NoDataUndulationMetres{ -88.8888f };
+		constexpr float MaximumUndulationMagnitudeMetres{ 1000.0f };
+
+		auto isNoData(float undulationMetres) -> bool
+		{
+			return undulationMetres == NoDataUndulationMetres || std::abs(undulationMetres) > MaximumUndulationMagnitudeMetres;
+		}
 
 		// Read one big-endian value of a trivially-copyable type from the stream.
 		template <typename T>
@@ -91,7 +103,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 				auto const value = readBigEndian<float>(is);
 				if (!is)
 					return false;
-				correction(destRow, column) = value;
+				correction(destRow, column) = isNoData(value) ? std::numeric_limits<float>::quiet_NaN() : value;
 			}
 		}
 		return true;
@@ -106,7 +118,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 		catch (CrsKit::OpenGisException const&)
 		{
 			throw CoordinateOutsideDomainException(std::format(
-				"The geographical coordinates Longitude={:f}, Latitude={:f} are outside the range covered by the geoid model file: \"{}\".",
+				"The geoid model file has no undulation for Longitude={:f}, Latitude={:f}: \"{}\".",
 				geoSexa.x,
 				geoSexa.y,
 				GetFilePath().c_str()));
