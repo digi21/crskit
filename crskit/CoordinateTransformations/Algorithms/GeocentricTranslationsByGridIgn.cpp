@@ -1,22 +1,16 @@
 #include "pch.h"
 #include "GeocentricTranslationsByGridIgn.h"
 #include "Geographic2D2Geocentric.h"
+#include "ParseDoubleInCLocale.h"
 #include "../../CrsContext.h"
 
-#include <cerrno>
-#include <clocale>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <sstream>
 #include <utility>
-
-#ifdef __APPLE__
-#include <xlocale.h>
-#endif
 
 using namespace CrsKit::CoordinateSystems;
 using namespace std;
@@ -25,26 +19,6 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 {
 	namespace
 	{
-		// Parses the whole token as a double in the C locale; std::from_chars for floating point is not available on every
-		// supported macOS version.
-		auto ParseDouble(std::string const& token, double& value) -> bool
-		{
-			if (token.empty())
-				return false;
-#ifdef _WIN32
-			static auto const cLocale = _create_locale(LC_NUMERIC, "C");
-			char* end{};
-			errno = 0;
-			value = _strtod_l(token.c_str(), &end, cLocale);
-#else
-			static auto const cLocale = newlocale(LC_ALL_MASK, "C", locale_t{});
-			char* end{};
-			errno = 0;
-			value = strtod_l(token.c_str(), &end, cLocale);
-#endif
-			return end == token.c_str() + token.size() && ERANGE != errno;
-		}
-
 		auto SplitIntoTokens(std::string const& line) -> std::vector<std::string>
 		{
 			std::istringstream stream{ line };
@@ -92,7 +66,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 				if (7 != tokens.size())
 					throw createUnsupportedFormatException("the line GR3D1 does not have six numbers");
 				for (std::size_t headerValueIndex = 0; headerValueIndex < limitsAndSteps.size(); ++headerValueIndex)
-					if (!ParseDouble(tokens[headerValueIndex + 1], limitsAndSteps[headerValueIndex]))
+					if (!ParseDoubleInCLocale(tokens[headerValueIndex + 1], limitsAndSteps[headerValueIndex]))
 						throw createUnsupportedFormatException(std::format("'{}' in the line GR3D1 is not a number", tokens[headerValueIndex + 1]));
 				_westLongitudeDegrees = limitsAndSteps[0];
 				eastLongitudeDegrees = limitsAndSteps[1];
@@ -115,7 +89,7 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 			if (tokens.size() < 6)
 				throw createUnsupportedFormatException(std::format("the node line '{}' has fewer than six values", line));
 			for (std::size_t nodeValueIndex = 0; nodeValueIndex < values.size(); ++nodeValueIndex)
-				if (!ParseDouble(tokens[nodeValueIndex + 1], values[nodeValueIndex]))
+				if (!ParseDoubleInCLocale(tokens[nodeValueIndex + 1], values[nodeValueIndex]))
 					throw createUnsupportedFormatException(std::format("'{}' in the node line '{}' is not a number", tokens[nodeValueIndex + 1], line));
 
 			auto const longitudeIndex = std::lround((values[0] - _westLongitudeDegrees) / _longitudeStepDegrees);
