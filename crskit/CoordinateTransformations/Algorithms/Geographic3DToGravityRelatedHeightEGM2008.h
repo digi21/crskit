@@ -97,4 +97,20 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 	public:
 		using Geographic3DToGravityRelatedHeightEGM2008::Geographic3DToGravityRelatedHeightEGM2008;
 	};
+
+	// EPSG method 1047 (Gravsoft): the algorithm of Geographic3DToGravityRelatedHeightEGM2008 with GRAVSOFT text grids
+	// (".gri", ".gra").
+	class Geographic3DToGravityRelatedHeightGravsoft final : public Geographic3DToGravityRelatedHeightEGM2008
+	{
+	public:
+		using Geographic3DToGravityRelatedHeightEGM2008::Geographic3DToGravityRelatedHeightEGM2008;
+	};
+
+	// EPSG method 1072 (OSGM15-Ire): the algorithm of Geographic3DToGravityRelatedHeightEGM2008 with the GRAVSOFT text
+	// grids of Ireland and Northern Ireland.
+	class Geographic3DToGravityRelatedHeightOsgm15Ire final : public Geographic3DToGravityRelatedHeightEGM2008
+	{
+	public:
+		using Geographic3DToGravityRelatedHeightEGM2008::Geographic3DToGravityRelatedHeightEGM2008;
+	};
 }

@@ -5,6 +5,7 @@
 #include "GridFiles/GridGtx.h"
 #include "GridFiles/GridGtg.h"
 #include "GridFiles/GridAusGeoid.h"
+#include "GridFiles/GridGravsoft.h"
 #include "ParseDoubleInCLocale.h"
 #include "../../CrsContext.h"
 #include <algorithm>
@@ -260,11 +261,31 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 			}
 		};
 
+		struct GravsoftFactory final : GeoidGridFactory
+		{
+			auto fromContent(std::string const& dataDir, std::string const& fileName) const -> std::unique_ptr<IGridInterpolation> override
+			{
+				auto const gridFilePath = CreatePathFromUtf8(dataDir + fileName);
+				if (ge::GridGravsoft::looksLikeGravsoft(gridFilePath))
+					return std::make_unique<ge::GridGravsoft>(fileName.c_str());
+				return nullptr;
+			}
+			auto fromName(std::string const& fileName) const -> std::unique_ptr<IGridInterpolation> override
+			{
+				// The constructor throws GridFileNotFoundException if the grid file does not exist.
+				if (endsWithNoCase(fileName, ".gri") || endsWithNoCase(fileName, ".gra"))
+					return std::make_unique<ge::GridGravsoft>(fileName.c_str());
+				return nullptr;
+			}
+		};
+
 		auto registry() -> std::vector<std::unique_ptr<GeoidGridFactory>> const&
 		{
 			static auto const factories = []
 			{
 				std::vector<std::unique_ptr<GeoidGridFactory>> v;
+				// GRAVSOFT is checked before REDNAP because looksLikeRednap also accepts GRAVSOFT headers with integer steps.
+				v.push_back(std::make_unique<GravsoftFactory>());
 				v.push_back(std::make_unique<RednapFactory>());
 				v.push_back(std::make_unique<GtxFactory>());
 				v.push_back(std::make_unique<GtgFactory>());

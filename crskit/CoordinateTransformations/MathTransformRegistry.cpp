@@ -544,6 +544,14 @@ namespace CrsKit
 			mathTransform("Geographic3DToGravityRelatedHeightAUSGeoidV2"), authorityOperation("EPSG", 1048),
 			parameter("geoid_model_file", ParameterType::String, 8666) });
 
+		// GRAVSOFT text grids (".gri", ".gra"). Two EPSG methods (Gravsoft and OSGM15-Ire), same reader.
+		MathTransformGenerics::Register<A::Geographic3DToGravityRelatedHeightGravsoft>({
+			mathTransform("Geographic3DToGravityRelatedHeightGravsoft"), authorityOperation("EPSG", 1047),
+			parameter("geoid_model_file", ParameterType::String, 8666) });
+		MathTransformGenerics::Register<A::Geographic3DToGravityRelatedHeightOsgm15Ire>({
+			mathTransform("Geographic3DToGravityRelatedHeightOSGM15Ire"), authorityOperation("EPSG", 1072),
+			parameter("geoid_model_file", ParameterType::String, 8666) });
+
 		MathTransformGenerics::Register<A::LongitudeRotation>({
 			mathTransform("longitude_rotation"), authorityOperation("EPSG", 9601),
 			parameter("rotation", ParameterType::Angular, 8602) });

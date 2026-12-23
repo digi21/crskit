@@ -23,8 +23,8 @@ applies transformations between systems, backed by the full EPSG catalogue.
   and :2019), with grammar auto-detection on parse.
 - **Coordinate transformations** — datum shifts (geocentric / Molodensky-Badekas / Position-Vector /
   Coordinate-Frame, TOWGS84), map projections, and a large set of **grid-based** operations: NTv2,
-  NADCON, and geoid models in EGM2008 / EGM96, GeoTIFF (`.tif`, the PROJ/GDAL format), `.gtx`, and
-  AUSGeoid (`.gsb`) — with a self-contained DEFLATE decoder, so the library has no heavy dependencies.
+  NADCON, and geoid models in EGM2008 / EGM96, GeoTIFF (`.tif`, the PROJ/GDAL format), `.gtx`,
+  GRAVSOFT (`.gri`, `.gra`) and AUSGeoid (`.gsb`) — with a built-in DEFLATE decoder.
 - **Conformance-tested** — a port of the IOGP **GIGS** (Geospatial Integrity of Geoscience Software)
   test series validates the geodesy against the reference dataset.
 - **Portable and thread-safe** — C++23, no MFC or `windows.h`; builds and passes its tests on Windows

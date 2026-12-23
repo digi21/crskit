@@ -3,6 +3,7 @@
 // EPSG operation, the operation metadata + INFORMATION_SOURCE).
 
 #include "TestBase.h"
+#include "../crskit/CoordinateTransformations/Algorithms/GridFiles/GridGravsoft.h"
 #include "../crskit/CoordinateTransformations/Algorithms/GridFiles/Inflate.h"
 
 #include <algorithm>
@@ -37,6 +38,42 @@ namespace
 		if constexpr (std::endian::native == std::endian::big)
 			std::reverse(std::begin(bytes), std::end(bytes));
 		os.write(bytes, sizeof(T));
+	}
+
+	// Writes `text` to `filePath` in binary mode, which keeps its line ends.
+	void writeTextFile(std::filesystem::path const& filePath, std::string const& text)
+	{
+		std::ofstream os{ filePath, std::ios::binary };
+		os << text;
+	}
+
+	// Text of a GRAVSOFT grid: the header line and, for each grid row (north row first), a blank line and its
+	// heights (west first) with at most three per line. Lines end in `lineEnd`.
+	auto gravsoftText(std::string const& header, int rowCount, int columnCount, auto const& getNodeHeightMetres, std::string const& lineEnd = "\r\n") -> std::string
+	{
+		auto text = header + lineEnd;
+		for (int row = 0; row < rowCount; ++row)
+			for (int column = 0; column < columnCount; ++column)
+			{
+				if (0 == column)
+					text += lineEnd;
+				text += std::format("  {:.3f}", getNodeHeightMetres(row, column));
+				if (2 == column % 3 || column == columnCount - 1)
+					text += lineEnd;
+			}
+		return text;
+	}
+
+	auto createGravsoftTransform(std::string const& gridFileName)
+	{
+		return CrsKit::GetMathTransformFactory()->CreateFromWkt(std::format(
+			R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightGravsoft",PARAMETER["geoid_model_file","{}"]])WKT", gridFileName));
+	}
+
+	// Geoid undulation N at a position: H = h - N, so N = -H when h = 0.
+	auto undulationAt(auto const& transform, double longitude, double latitude) -> double
+	{
+		return -transform->Transform(std::vector<double>{ longitude, latitude, 0.0 }).at(0);
 	}
 
 	// Point the ambient data directory at a folder for the duration of a test, then restore it.
@@ -375,6 +412,190 @@ TEST(GridFile, GtxSyntheticGridIsReadAndInterpolated)
 	std::error_code ec;
 	fs::remove(file, ec);
 	fs::remove(dir, ec);
+}
+
+// A GRAVSOFT text grid is read north row first and west to east, whatever its line structure, and is bilinearly
+// interpolated. Every node has a different height, so a flipped or transposed grid gives other values.
+TEST(GridFile, GravsoftSyntheticGridIsReadAndInterpolated)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_synthetic" };
+
+	// Latitudes 40 to 43 and longitudes -4 to 0 with a step of 1 degree: 4 rows and 5 columns.
+	auto const height = [](int row, int column) { return 10.0 + 7.0 * row + 1.3 * column + 0.11 * row * column; };
+	writeTextFile(directory.directoryPath / "synthetic.gri", gravsoftText("   40.000000   43.000000   -4.000000    0.000000    1.000000    1.000000", 4, 5, height));
+	auto const mt = createGravsoftTransform("synthetic.gri");
+	ASSERT_NE(nullptr, mt);
+
+	EXPECT_NEAR(height(0, 0), undulationAt(mt, -4.0, 43.0), 1e-5);   // north-west
+	EXPECT_NEAR(height(0, 4), undulationAt(mt, 0.0, 43.0), 1e-5);    // north-east
+	EXPECT_NEAR(height(3, 0), undulationAt(mt, -4.0, 40.0), 1e-5);   // south-west
+	EXPECT_NEAR(height(3, 4), undulationAt(mt, 0.0, 40.0), 1e-5);    // south-east
+	EXPECT_NEAR(height(1, 2), undulationAt(mt, -2.0, 42.0), 1e-5);   // interior node
+	EXPECT_NEAR((height(1, 2) + height(1, 3) + height(2, 2) + height(2, 3)) / 4.0, undulationAt(mt, -1.5, 41.5), 1e-5);
+}
+
+// The header steps may be rounded (0.333 for a third of a degree): the node spacing comes from the limits and the
+// node counts. With the header step, the south row would be outside the grid and the other rows displaced.
+TEST(GridFile, GravsoftRoundedHeaderStepKeepsTheNodesOnTheLimits)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_rounded_step" };
+
+	auto const height = [](int row, int column) { return 100.0 * row + column; };
+	writeTextFile(directory.directoryPath / "rounded.gri", gravsoftText("0 3 0 3 0.333 0.333", 10, 10, height, "\n"));
+	auto const mt = createGravsoftTransform("rounded.gri");
+
+	EXPECT_NEAR(900.0, undulationAt(mt, 0.0, 0.0), 1e-4);                 // south-west node
+	EXPECT_NEAR(909.0, undulationAt(mt, 3.0, 0.0), 1e-4);                 // south-east node
+	EXPECT_NEAR(9.0, undulationAt(mt, 3.0, 3.0), 1e-4);                   // north-east node
+	EXPECT_NEAR(805.0, undulationAt(mt, 5.0 / 3.0, 1.0 / 3.0), 1e-4);     // row 8, column 5
+}
+
+// A height of 9999 marks a node without data: a point in a cell that has such a node cannot be converted.
+TEST(GridFile, GravsoftNodeWithoutDataIsOutsideTheDomain)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_no_data" };
+
+	auto const height = [](int row, int column) { return 0 == row && 0 == column ? 9999.0 : 20.0; };
+	writeTextFile(directory.directoryPath / "nodata.gri", gravsoftText("40 42 0 2 1 1", 3, 3, height));
+	auto const mt = createGravsoftTransform("nodata.gri");
+
+	EXPECT_THROW(static_cast<void>(undulationAt(mt, 0.5, 41.5)), CoordinateOutsideDomainException);   // north-west cell
+	EXPECT_NEAR(20.0, undulationAt(mt, 1.5, 41.5), 1e-5);
+	EXPECT_NEAR(20.0, undulationAt(mt, 0.5, 40.5), 1e-5);
+}
+
+// The header must be followed by exactly rows * columns numbers.
+TEST(GridFile, GravsoftMalformedGridIsUnsupported)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_malformed" };
+
+	std::string const header{ "40 42 0 2 1 1\n" };
+	std::vector<std::pair<std::string, std::string>> const files{
+		{ "truncated.gri", header + "1 2 3 4 5 6 7 8\n" },
+		{ "header_only.gri", header },
+		{ "extra_value.gri", header + "1 2 3 4 5 6 7 8 9 10\n" },
+		{ "not_a_number.gri", header + "1 2 3 4 abc 6 7 8 9\n" },
+		{ "number_with_suffix.gri", header + "1 2 3 4 5 6 7 8 9x\n" },
+		{ "not_finite.gri", header + "1 2 3 4 nan 6 7 8 9\n" },
+		{ "south_above_north.gri", "42.0 40.0 0.0 2.0 1.0 1.0\n1 2 3 4 5 6 7 8 9\n" },
+		{ "step_does_not_fit.gri", "40.0 42.0 0.0 2.0 0.8 1.0\n1 2 3 4 5 6 7 8 9\n" },
+		{ "too_many_nodes.gri", "40.0 42.0 0.0 2.0 0.00001 0.00001\n1 2 3 4 5 6 7 8 9\n" },
+	};
+	// The same header with its nine heights is accepted.
+	writeTextFile(directory.directoryPath / "complete.gri", header + "1 2 3 4 5 6 7 8 9\n");
+	EXPECT_NO_THROW(static_cast<void>(createGravsoftTransform("complete.gri")));
+
+	for (auto const& [fileName, text] : files)
+	{
+		writeTextFile(directory.directoryPath / fileName, text);
+		EXPECT_THROW(static_cast<void>(createGravsoftTransform(fileName)), UnsupportedFormatException) << fileName;
+	}
+}
+
+TEST(GridFile, GravsoftAbsentGridIsReportedMissing)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_absent" };
+
+	for (std::string const fileName : { "absent.gri", "ABSENT.GRA" })
+	{
+		try
+		{
+			static_cast<void>(createGravsoftTransform(fileName));
+			ADD_FAILURE() << fileName << ": expected GridFileNotFoundException";
+		}
+		catch (GridFileNotFoundException const& e)
+		{
+			EXPECT_EQ(fileName, e.gridFileName);
+		}
+	}
+}
+
+// A longitude outside the limits of the grid is shifted by 360 degrees when the shifted longitude is inside them: some
+// GRAVSOFT grids give longitudes from 0 to 360 degrees.
+TEST(GridFile, GravsoftLongitudeIsShiftedByAWholeTurnIntoTheGrid)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_longitude" };
+
+	auto const height = [](int, int column) { return 30.0 + column; };
+	writeTextFile(directory.directoryPath / "east.gra", gravsoftText("40 42 350 354 1 1", 3, 5, height));
+	writeTextFile(directory.directoryPath / "west.gri", gravsoftText("40 42 -10 -6 1 1", 3, 5, height));
+
+	auto const east = createGravsoftTransform("east.gra");
+	EXPECT_NEAR(32.0, undulationAt(east, -8.0, 41.0), 1e-5);
+	EXPECT_NEAR(32.0, undulationAt(east, 352.0, 41.0), 1e-5);
+	EXPECT_THROW(static_cast<void>(undulationAt(east, -20.0, 41.0)), CoordinateOutsideDomainException);
+
+	auto const west = createGravsoftTransform("west.gri");
+	EXPECT_NEAR(32.0, undulationAt(west, 352.0, 41.0), 1e-5);
+}
+
+// GravsoftFactory is consulted before RednapFactory, so looksLikeGravsoft must reject the headers of the REDNAP grids,
+// which give the origin, the cell size in minutes and the node counts.
+TEST(GridFile, GravsoftRecognitionRejectsRednapHeaders)
+{
+	using CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM2008GridFiles::GridGravsoft;
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_recognition" };
+
+	auto const filePath = directory.directoryPath / "header.txt";
+	for (auto const* const rednapHeader : { "      44.000000   350.500000    1.000    1.000    541    841\r\n 48.381\r\n",
+	                                        "      29.500000   341.500000    1.000    1.000    121    331\r\n 35.211\r\n" })
+	{
+		writeTextFile(filePath, rednapHeader);
+		EXPECT_FALSE(GridGravsoft::looksLikeGravsoft(filePath)) << rednapHeader;
+	}
+	writeTextFile(filePath, "51 56 -11 -5 1 1\n");
+	EXPECT_TRUE(GridGravsoft::looksLikeGravsoft(filePath));
+}
+
+// EPSG operation 7959, ETRS89-IRE [ETRF2000] (EPSG 4943) to Malin Head height (EPSG 5731), uses the method OSGM15-Ire
+// (EPSG 1072) with the GRAVSOFT grid OSGM15_Malin.gri. The synthetic grid varies with latitude and longitude.
+TEST(GridFile, GravsoftOsgm15IreOperationConvertsEllipsoidalToMalinHeadHeight)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_malin" };
+
+	auto const undulation = [](double latitude, double longitude) { return 55.0 + 0.8 * (latitude - 51.0) - 0.6 * (longitude + 11.5); };
+	auto const height = [&](int row, int column) { return undulation(56.0 - 0.5 * row, -11.5 + 0.5 * column); };
+	writeTextFile(directory.directoryPath / "OSGM15_Malin.gri", gravsoftText("51.000000 56.000000 -11.500000 -5.000000 0.500000 0.500000", 11, 14, height));
+
+	auto const factory = GetCoordinateSystemAuthorityFactory();
+	auto const transformation = GetCoordinateTransformationFactory()->CreateFromCoordinateSystems(
+		factory->CreateCoordinateSystem(4943), factory->CreateCoordinateSystem(5731));
+	ASSERT_NE(nullptr, transformation);
+
+	constexpr auto latitude = 53.35;
+	constexpr auto longitude = -6.26;
+	constexpr auto ellipsoidalHeight = 100.0;
+
+	auto const mt = transformation->GetMathTransform();
+	EXPECT_NE(std::string::npos, mt->GetWkt().find("Geographic3DToGravityRelatedHeightOSGM15Ire")) << mt->GetWkt();
+	auto const result = mt->Transform({ latitude, longitude, ellipsoidalHeight });
+	ASSERT_EQ(3u, result.size());
+	EXPECT_NEAR(latitude, result[0], 1e-9);
+	EXPECT_NEAR(longitude, result[1], 1e-9);
+	EXPECT_NEAR(ellipsoidalHeight - undulation(latitude, longitude), result[2], 1e-3);
+
+	auto const inverseResult = mt->GetInverse()->Transform(result);
+	ASSERT_EQ(3u, inverseResult.size());
+	EXPECT_NEAR(latitude, inverseResult[0], 1e-9);
+	EXPECT_NEAR(longitude, inverseResult[1], 1e-9);
+	EXPECT_NEAR(ellipsoidalHeight, inverseResult[2], 1e-9);
+}
+
+// The Ordnance Survey grid OSGM15_Malin.gri against the undulations interpolated in its PROJ GeoTIFF conversion
+// (uk_os_OSGM15_Malin.tif), decoded independently of crskit. Skipped when the grid is not installed (not versioned).
+TEST(GridFile, GravsoftMalinHeadGridMatchesTheProjGeoTiff)
+{
+	if (!IsGridFileInstalled("OSGM15_Malin.gri"))
+		GTEST_SKIP() << "OSGM15_Malin.gri not installed in the data directory";
+
+	auto const mt = createGravsoftTransform("OSGM15_Malin.gri");
+	ASSERT_NE(nullptr, mt);
+
+	EXPECT_NEAR(56.1266, undulationAt(mt, -6.26, 53.35), 0.002);
+	EXPECT_NEAR(57.2010, undulationAt(mt, -8.48, 51.90), 0.002);
+	EXPECT_NEAR(57.3877, undulationAt(mt, -9.05, 53.27), 0.002);
+	EXPECT_NEAR(57.3159, undulationAt(mt, -7.32, 55.00), 0.002);
+	EXPECT_NEAR(58.5649, undulationAt(mt, -10.0, 52.00), 0.002);
 }
 
 // The built-in raw-DEFLATE decoder (used to read compressed GeoTIFF grid tiles) must reproduce a
