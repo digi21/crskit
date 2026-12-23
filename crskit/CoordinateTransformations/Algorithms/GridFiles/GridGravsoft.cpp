@@ -160,11 +160,16 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 
 	auto GridGravsoft::ComputeUndulation(Point2D<double> const& geoSexa) -> float
 	{
+		auto const longitudeToleranceDegrees = CellFractionTolerance * _cellSize.x;
+		auto const isWithinLongitudeLimits = [&](double longitude)
+		{
+			return longitude >= _westLongitude - longitudeToleranceDegrees && longitude <= _eastLongitude + longitudeToleranceDegrees;
+		};
 		auto longitude = geoSexa.x;
-		if (longitude < _westLongitude || longitude > _eastLongitude)
+		if (!isWithinLongitudeLimits(longitude))
 			for (auto const turn : { 360.0, -360.0 })
-				if (auto const shifted = geoSexa.x + turn; shifted >= _westLongitude && shifted <= _eastLongitude)
-					longitude = shifted;
+				if (isWithinLongitudeLimits(geoSexa.x + turn))
+					longitude = geoSexa.x + turn;
 
 		try
 		{

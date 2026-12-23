@@ -266,16 +266,24 @@ namespace CrsKit::CoordinateTransformations::Algorithms
 			auto fromContent(std::string const& dataDir, std::string const& fileName) const -> std::unique_ptr<IGridInterpolation> override
 			{
 				auto const gridFilePath = CreatePathFromUtf8(dataDir + fileName);
-				if (ge::GridGravsoft::looksLikeGravsoft(gridFilePath))
+				std::error_code fileExistenceError;
+				// Existing ".gri" and ".gra" files are read only by GridGravsoft, whose constructor rejects invalid
+				// content: the REDNAP recognition, which runs later, accepts some invalid GRAVSOFT headers.
+				if ((hasGravsoftExtension(fileName) && fs::exists(gridFilePath, fileExistenceError))
+					|| ge::GridGravsoft::looksLikeGravsoft(gridFilePath))
 					return std::make_unique<ge::GridGravsoft>(fileName.c_str());
 				return nullptr;
 			}
 			auto fromName(std::string const& fileName) const -> std::unique_ptr<IGridInterpolation> override
 			{
 				// The constructor throws GridFileNotFoundException if the grid file does not exist.
-				if (endsWithNoCase(fileName, ".gri") || endsWithNoCase(fileName, ".gra"))
+				if (hasGravsoftExtension(fileName))
 					return std::make_unique<ge::GridGravsoft>(fileName.c_str());
 				return nullptr;
+			}
+			static auto hasGravsoftExtension(std::string const& fileName) -> bool
+			{
+				return endsWithNoCase(fileName, ".gri") || endsWithNoCase(fileName, ".gra");
 			}
 		};
 

@@ -723,6 +723,36 @@ TEST(GridFile, GtgThrowsWhereANodeWithoutDataHasPositiveWeight)
 	EXPECT_NEAR(22.0, undulationAt(gtgTransform, 1.0, 41.0), 1e-5);
 }
 
+// A longitude that falls on the east or west limit of the grid after a shift of 360 degrees is inside it, although the
+// shifted number differs from the limit in its last bits.
+TEST(GridFile, GravsoftLongitudeOnTheGridLimitIsAcceptedAfterAWholeTurn)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_longitude_limit" };
+
+	auto const height = [](int, int column) { return 30.0 + column; };
+	writeTextFile(directory.directoryPath / "east_limit.gri", gravsoftText("40 42 -9.7 -5.7 1 1", 3, 5, height));
+	writeTextFile(directory.directoryPath / "west_limit.gri", gravsoftText("40 42 -0.1 3.9 1 1", 3, 5, height));
+
+	auto const eastLimitTransform = createGravsoftTransform("east_limit.gri");
+	EXPECT_NO_THROW(EXPECT_NEAR(34.0, undulationAt(eastLimitTransform, 354.3, 41.0), 1e-5));
+
+	auto const westLimitTransform = createGravsoftTransform("west_limit.gri");
+	EXPECT_NO_THROW(EXPECT_NEAR(30.0, undulationAt(westLimitTransform, 359.9, 41.0), 1e-5));
+}
+
+// An existing ".gri" or ".gra" file is read only as GRAVSOFT: an invalid header with integer steps, which also
+// satisfies the REDNAP recognition, is unsupported.
+TEST(GridFile, GravsoftFileWithAnInvalidHeaderIsNotReadAsRednap)
+{
+	TemporaryDataDirectory const directory{ "crskit_gravsoft_invalid_header" };
+
+	for (std::string const fileName : { "invalid_header.gri", "INVALID_HEADER.GRA" })
+	{
+		writeTextFile(directory.directoryPath / fileName, "40 42.5 0 2 1 1\n1 2 3\n4 5 6\n7 8 9\n");
+		EXPECT_THROW(static_cast<void>(createGravsoftTransform(fileName)), UnsupportedFormatException) << fileName;
+	}
+}
+
 // The built-in raw-DEFLATE decoder (used to read compressed GeoTIFF grid tiles) must reproduce a
 // stream compressed by zlib exactly. Vector: a reference string, raw-deflated (RFC 1951, no wrapper).
 TEST(GridFile, InflateRawDecodesDeflateStream)
