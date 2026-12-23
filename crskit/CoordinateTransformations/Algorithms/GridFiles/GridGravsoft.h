@@ -29,8 +29,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 		auto Load(const char* gridFilePath) -> bool override;
 
 		// A longitude outside the grid is shifted by 360 degrees when that puts it inside (grids with
-		// longitudes from 0 to 360). Throws CoordinateOutsideDomainException outside the grid and in a cell
-		// with a node without data.
+		// longitudes from 0 to 360). Throws CoordinateOutsideDomainException outside the grid and where a node
+		// without data has a weight greater than 0.
 		auto ComputeUndulation(Math::Point2D<double> const& geoSexa) -> float override;
 		auto GetFilePath() const -> std::string override { return _filePath; }
 

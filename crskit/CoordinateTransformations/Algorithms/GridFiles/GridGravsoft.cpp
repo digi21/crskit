@@ -168,19 +168,16 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 
 		try
 		{
-			// A node without data is NaN, and so is the interpolation in any cell that has one.
-			if (auto const undulation = ComputeBilinearCorrections({ longitude, geoSexa.y }); !std::isnan(undulation))
-				return undulation;
+			return ComputeBilinearCorrections({ longitude, geoSexa.y });
 		}
 		catch (CrsKit::OpenGisException const&)
 		{
+			throw CoordinateOutsideDomainException(std::format(
+				"The geoid model file has no undulation for Longitude={:f}, Latitude={:f}: \"{}\".",
+				geoSexa.x,
+				geoSexa.y,
+				GetFilePath()));
 		}
-
-		throw CoordinateOutsideDomainException(std::format(
-			"The geoid model file has no undulation for Longitude={:f}, Latitude={:f}: \"{}\".",
-			geoSexa.x,
-			geoSexa.y,
-			GetFilePath()));
 	}
 
 	auto GridGravsoft::looksLikeGravsoft(std::filesystem::path const& gridFilePath) -> bool

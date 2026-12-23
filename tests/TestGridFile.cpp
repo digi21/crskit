@@ -7,6 +7,7 @@
 #include "../crskit/CoordinateTransformations/Algorithms/GridFiles/Inflate.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -74,6 +75,80 @@ namespace
 	auto undulationAt(auto const& transform, double longitude, double latitude) -> double
 	{
 		return -transform->Transform(std::vector<double>{ longitude, latitude, 0.0 }).at(0);
+	}
+
+	// Writes an AUSGeoid (NTv2) grid of 3 x 3 nodes with a spacing of 1 degree, latitudes from 0 to 2 degrees
+	// and longitudes from 0 to 2 degrees. `heightsNorthToSouth` holds the rows from north to south, each from west to east.
+	void writeAusGeoidGrid(std::filesystem::path const& gridFilePath, std::array<float, 9> const& heightsNorthToSouth)
+	{
+		std::ofstream os{ gridFilePath, std::ios::binary };
+		auto const writeRecord = [&](std::string_view name, auto value)
+		{
+			char record[16]{};
+			std::memcpy(record, name.data(), name.size());
+			std::memcpy(record + 8, &value, sizeof value);
+			os.write(record, sizeof record);
+		};
+		writeRecord("NUM_OREC", std::int32_t{ 11 });
+		for (int recordIndex = 1; recordIndex < 11; ++recordIndex)
+			writeRecord("UNUSED", std::int32_t{});
+		// Subgrid header: four unused records, south and north latitude, east and west longitude (positive west) and the
+		// latitude and longitude steps, in seconds of arc, and the node count.
+		for (auto const value : { 0.0, 0.0, 0.0, 0.0, 0.0, 7200.0, -7200.0, 0.0, 3600.0, 3600.0 })
+			writeRecord("SUBGRID", value);
+		writeRecord("GS_COUNT", std::int32_t{ 9 });
+		// The nodes go from south to north and from east to west; the first of their four values is the height.
+		for (auto nodeIndex = heightsNorthToSouth.size(); nodeIndex-- > 0;)
+		{
+			float const values[4]{ heightsNorthToSouth[nodeIndex] };
+			os.write(reinterpret_cast<char const*>(values), sizeof values);
+		}
+	}
+
+	// Writes a little-endian GeoTIFF of 3 x 3 nodes in one uncompressed tile, latitudes from 40 to 42 degrees and
+	// longitudes from 0 to 2 degrees. `heightsNorthToSouth` holds the rows from north to south; -999 marks a node without data.
+	void writeGeoTiffGrid(std::filesystem::path const& gridFilePath, std::array<float, 9> const& heightsNorthToSouth)
+	{
+		constexpr std::uint16_t asciiType{ 2 }, shortType{ 3 }, longType{ 4 }, doubleType{ 12 };
+		constexpr std::uint16_t tagCount{ 13 };
+		constexpr std::uint32_t pixelScaleOffset{ 8 + 2 + tagCount * 12 + 4 };
+		constexpr std::uint32_t tiePointOffset{ pixelScaleOffset + 3 * sizeof(double) };
+		constexpr std::uint32_t noDataOffset{ tiePointOffset + 6 * sizeof(double) };
+		constexpr std::uint32_t tileOffset{ noDataOffset + 5 };
+
+		std::ofstream os{ gridFilePath, std::ios::binary };
+		auto const writeTag = [&](std::uint16_t tag, std::uint16_t type, std::uint32_t count, std::uint32_t valueOrOffset)
+		{
+			writeLittleEndian(os, tag);
+			writeLittleEndian(os, type);
+			writeLittleEndian(os, count);
+			writeLittleEndian(os, valueOrOffset);
+		};
+		os.write("II", 2);
+		writeLittleEndian<std::uint16_t>(os, 42);
+		writeLittleEndian<std::uint32_t>(os, 8);                 // offset of the image file directory
+		writeLittleEndian(os, tagCount);
+		writeTag(256, shortType, 1, 3);                          // image width
+		writeTag(257, shortType, 1, 3);                          // image length
+		writeTag(258, shortType, 1, 32);                         // bits per sample
+		writeTag(259, shortType, 1, 1);                          // no compression
+		writeTag(277, shortType, 1, 1);                          // samples per pixel
+		writeTag(322, shortType, 1, 3);                          // tile width
+		writeTag(323, shortType, 1, 3);                          // tile length
+		writeTag(324, longType, 1, tileOffset);
+		writeTag(325, longType, 1, 9 * sizeof(float));           // tile byte count
+		writeTag(339, shortType, 1, 3);                          // IEEE floating point
+		writeTag(33550, doubleType, 3, pixelScaleOffset);
+		writeTag(33922, doubleType, 6, tiePointOffset);
+		writeTag(42113, asciiType, 5, noDataOffset);
+		writeLittleEndian<std::uint32_t>(os, 0);                 // no further directory
+		for (auto const value : { 1.0, 1.0, 0.0 })
+			writeLittleEndian(os, value);
+		for (auto const value : { 0.0, 0.0, 0.0, 0.0, 42.0, 0.0 })
+			writeLittleEndian(os, value);
+		os.write("-999", 5);
+		for (auto const height : heightsNorthToSouth)
+			writeLittleEndian(os, height);
 	}
 
 	// Point the ambient data directory at a folder for the duration of a test, then restore it.
@@ -450,7 +525,8 @@ TEST(GridFile, GravsoftRoundedHeaderStepKeepsTheNodesOnTheLimits)
 	EXPECT_NEAR(805.0, undulationAt(mt, 5.0 / 3.0, 1.0 / 3.0), 1e-4);     // row 8, column 5
 }
 
-// A height of 9999 marks a node without data: a point in a cell that has such a node cannot be converted.
+// A height of 9999 marks a node without data: a point where such a node has a weight greater than 0 cannot be
+// converted.
 TEST(GridFile, GravsoftNodeWithoutDataIsOutsideTheDomain)
 {
 	TemporaryDataDirectory const directory{ "crskit_gravsoft_no_data" };
@@ -596,6 +672,55 @@ TEST(GridFile, GravsoftMalinHeadGridMatchesTheProjGeoTiff)
 	EXPECT_NEAR(57.3877, undulationAt(mt, -9.05, 53.27), 0.002);
 	EXPECT_NEAR(57.3159, undulationAt(mt, -7.32, 55.00), 0.002);
 	EXPECT_NEAR(58.5649, undulationAt(mt, -10.0, 52.00), 0.002);
+}
+
+// A node without data does not take part in the value of a point on a node with data or on the side that joins two
+// of them.
+TEST(GridFile, PointOnNodesWithDataNextToANodeWithoutDataIsConverted)
+{
+	TemporaryDataDirectory const directory{ "crskit_no_data_zero_weight" };
+
+	// Latitudes from 40 to 42 degrees and longitudes from 0 to 2 degrees; rows from north to south.
+	std::string const header{ "40 42 0 2 1 1\n" };
+	writeTextFile(directory.directoryPath / "north_east.gri", header + "11 12 9999\n21 22 23\n31 32 33\n");
+	writeTextFile(directory.directoryPath / "south_west.gri", header + "11 12 13\n21 22 23\n9999 32 33\n");
+	writeTextFile(directory.directoryPath / "south_east.gri", header + "11 12 13\n21 22 23\n31 32 9999\n");
+
+	auto const northEast = createGravsoftTransform("north_east.gri");
+	EXPECT_NO_THROW(EXPECT_NEAR(12.0, undulationAt(northEast, 1.0, 42.0), 1e-5));
+	EXPECT_NO_THROW(EXPECT_NEAR(17.0, undulationAt(northEast, 1.0, 41.5), 1e-5));
+
+	auto const southWest = createGravsoftTransform("south_west.gri");
+	EXPECT_NO_THROW(EXPECT_NEAR(21.0, undulationAt(southWest, 0.0, 41.0), 1e-5));
+	EXPECT_NO_THROW(EXPECT_NEAR(21.5, undulationAt(southWest, 0.5, 41.0), 1e-5));
+
+	auto const southEast = createGravsoftTransform("south_east.gri");
+	EXPECT_NO_THROW(EXPECT_NEAR(23.0, undulationAt(southEast, 2.0, 41.0), 1e-5));
+	EXPECT_NO_THROW(EXPECT_NEAR(32.0, undulationAt(southEast, 1.0, 40.0), 1e-5));
+}
+
+TEST(GridFile, AusGeoidThrowsWhereANodeWithoutDataHasPositiveWeight)
+{
+	TemporaryDataDirectory const directory{ "crskit_no_data_ausgeoid" };
+
+	writeAusGeoidGrid(directory.directoryPath / "nodata.gsb", { 11, 12, 13, 21, 22, 23, 31, 32, -999 });
+	auto const ausGeoidTransform = GetMathTransformFactory()->CreateFromWkt(
+		R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightAUSGeoidV2",PARAMETER["geoid_model_file","nodata.gsb"]])WKT");
+
+	EXPECT_THROW(static_cast<void>(undulationAt(ausGeoidTransform, 1.5, 0.5)), CoordinateOutsideDomainException);
+	EXPECT_NEAR(22.0, undulationAt(ausGeoidTransform, 1.0, 1.0), 1e-5);
+}
+
+TEST(GridFile, GtgThrowsWhereANodeWithoutDataHasPositiveWeight)
+{
+	TemporaryDataDirectory const directory{ "crskit_no_data_gtg" };
+
+	writeGeoTiffGrid(directory.directoryPath / "nodata.tif", { 11, 12, 13, 21, 22, 23, 31, 32, -999 });
+	auto const gtgTransform = GetMathTransformFactory()->CreateFromWkt(
+		R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightGtg",PARAMETER["geoid_model_file","nodata.tif"]])WKT");
+
+	EXPECT_THROW(static_cast<void>(undulationAt(gtgTransform, 1.5, 40.5)), CoordinateOutsideDomainException);
+	EXPECT_NEAR(22.0, undulationAt(gtgTransform, 1.0, 41.0), 1e-5);
 }
 
 // The built-in raw-DEFLATE decoder (used to read compressed GeoTIFF grid tiles) must reproduce a

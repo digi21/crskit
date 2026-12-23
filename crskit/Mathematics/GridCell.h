@@ -2,7 +2,9 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "Concepts.h"
@@ -13,6 +15,10 @@ namespace CrsKit::Math
 	// Helpers for locating the lower-left node of the cell used in bilinear grid interpolation.
 	// Extracted so the (historically bug-prone) boundary handling is unit-tested in isolation,
 	// independently of the file readers (NadCon / NTv2 / geoid grids).
+
+	// Tolerance of a position in grid units, as a fraction of a cell: accounts for the floating-point rounding
+	// errors in the coordinates of points on nodes and sides.
+	inline constexpr double CellFractionTolerance{ 1e-6 };
 
 	// Lower node index of the bilinear cell containing a coordinate expressed in grid units
 	// ((value - axisOrigin) / cellSize), or std::nullopt if the coordinate is non-finite (NaN/Inf,
@@ -29,8 +35,7 @@ namespace CrsKit::Math
 		if (nodeCount < 2 || !std::isfinite(gridCoordinate))
 			return std::nullopt;
 
-		constexpr double tolerance = 1e-6; // a millionth of a cell: absorbs FP noise on edge points
-		if (gridCoordinate < -tolerance || gridCoordinate >(nodeCount - 1) + tolerance)
+		if (gridCoordinate < -CellFractionTolerance || gridCoordinate >(nodeCount - 1) + CellFractionTolerance)
 			return std::nullopt;
 
 		return std::clamp(static_cast<int>(std::floor(gridCoordinate)), 0, nodeCount - 2);
@@ -45,10 +50,10 @@ namespace CrsKit::Math
 
 	// Bilinear interpolation over a flat, row-major grid of width x height nodes (one value per node),
 	// with the query already expressed in grid units ((value - axisOrigin) / cellSize). Returns
-	// std::nullopt when the point falls outside the grid or is non-finite (see cellLocate). The single
-	// bilinear evaluator (Interpolations::BilinearInterpolation) shared by the flat single-value grids
-	// (geoid REDNAP, NadCon); the interpolation is done in index space, which is equivalent to doing it
-	// in world coordinates.
+	// std::nullopt when the point falls outside the grid or is non-finite (see cellLocate), and when a node
+	// without data (NaN) has a weight greater than 0. The flat single-value grids (geoid grids, NadCon) share
+	// this evaluator. The interpolation is done in index space, which is equivalent to doing it in world
+	// coordinates.
 	template <Arithmetic T>
 	[[nodiscard]] auto sampleBilinear(std::vector<T> const& data, int width, int height,
 	                                  double gridX, double gridY) -> std::optional<double>
@@ -68,6 +73,32 @@ namespace CrsKit::Math
 		auto const c = data[static_cast<std::size_t>(yHi) * width + xLo];
 		auto const d = data[static_cast<std::size_t>(yHi) * width + xHi];
 
-		return Interpolations<double>::BilinearInterpolation(a, b, c, d, xLo, xHi, yLo, yHi, gridX, gridY);
+		auto const value = Interpolations<double>::BilinearInterpolation(a, b, c, d, xLo, xHi, yLo, yHi, gridX, gridY);
+		if (!std::isnan(value))
+			return value;
+
+		// 0 * NaN is NaN: the value is computed again without the nodes of weight 0, taking a position within the
+		// tolerance of a side of the cell as on it.
+		auto const snapToSide = [](double cellFraction)
+		{
+			if (cellFraction <= CellFractionTolerance)
+				return 0.0;
+			return cellFraction >= 1.0 - CellFractionTolerance ? 1.0 : cellFraction;
+		};
+		auto const xFraction = snapToSide(gridX - xLo);
+		auto const yFraction = snapToSide(gridY - yLo);
+		std::array const weightedNodes{
+			std::pair{ (1.0 - xFraction) * (1.0 - yFraction), static_cast<double>(a) },
+			std::pair{ xFraction * (1.0 - yFraction), static_cast<double>(b) },
+			std::pair{ (1.0 - xFraction) * yFraction, static_cast<double>(c) },
+			std::pair{ xFraction * yFraction, static_cast<double>(d) } };
+
+		double weightedSum{};
+		for (auto const& [weight, nodeValue] : weightedNodes)
+			if (weight > 0.0)
+				weightedSum += weight * nodeValue;
+		if (std::isnan(weightedSum))
+			return std::nullopt;
+		return weightedSum;
 	}
 }

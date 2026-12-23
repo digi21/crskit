@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <vector>
 
 #include "../crskit/Mathematics/GridCell.h"
 
@@ -58,4 +59,55 @@ TEST(GridCellLocation, UpperClampedStaysInsideGrid)
 	EXPECT_EQ(1, cellUpperClamped(0, nodes)); // interior -> lower + 1
 	EXPECT_EQ(4, cellUpperClamped(3, nodes)); // -> lower + 1
 	EXPECT_EQ(4, cellUpperClamped(4, nodes)); // last node -> clamp to itself, not nodeCount
+}
+
+namespace
+{
+	constexpr float NoData{ std::numeric_limits<float>::quiet_NaN() };
+
+	// Value of a grid of 2 x 2 nodes, given row by row, at a position in grid units.
+	auto sampleCell(std::vector<float> const& nodes, double gridX, double gridY) -> std::optional<double>
+	{
+		return sampleBilinear(nodes, 2, 2, gridX, gridY);
+	}
+}
+
+// A node of weight 0 without data (NaN) does not take part in the value.
+TEST(GridCellSampling, NodeWithoutDataWithZeroWeightIsIgnored)
+{
+	EXPECT_EQ(12.0, sampleCell({ 12, NoData, 22, 23 }, 0.0, 0.0));
+	EXPECT_EQ(17.0, sampleCell({ 12, NoData, 22, 23 }, 0.0, 0.5));
+	EXPECT_EQ(21.5, sampleCell({ 21, 22, NoData, 32 }, 0.5, 0.0));
+	EXPECT_EQ(23.0, sampleCell({ 22, 23, 32, NoData }, 1.0, 0.0));
+	EXPECT_EQ(32.0, sampleCell({ 22, 23, 32, NoData }, 0.0, 1.0));
+}
+
+// When the plain interpolation is NaN, sampleBilinear takes a position within CellFractionTolerance of a side of the
+// cell as on that side.
+TEST(GridCellSampling, NanInterpolationWithinToleranceOfASideIgnoresTheNodesOutsideThatSide)
+{
+	EXPECT_EQ(17.0, sampleCell({ 12, NoData, 22, 23 }, 1e-9, 0.5));
+	EXPECT_EQ(17.0, sampleCell({ 12, NoData, 22, 23 }, -1e-9, 0.5));
+	EXPECT_EQ(17.0, sampleCell({ NoData, 12, 23, 22 }, 1.0 - 1e-9, 0.5));
+	EXPECT_EQ(17.0, sampleCell({ NoData, 12, 23, 22 }, 1.0 + 1e-9, 0.5));
+}
+
+// A node without data with a weight greater than 0 leaves the position without value.
+TEST(GridCellSampling, NodeWithoutDataWithNonzeroWeightGivesNoValue)
+{
+	EXPECT_FALSE(sampleCell({ 12, NoData, 22, 23 }, 0.5, 0.5).has_value());
+	EXPECT_FALSE(sampleCell({ 12, NoData, 22, 23 }, 1e-5, 0.0).has_value());
+	EXPECT_FALSE(sampleCell({ 12, NoData, 22, 23 }, 1.0, 0.0).has_value());
+	EXPECT_FALSE(sampleCell({ NoData, NoData, NoData, NoData }, 0.0, 0.0).has_value());
+}
+
+// With data in every node the value is the plain bilinear interpolation, bit for bit, also within the tolerance of a
+// node.
+TEST(GridCellSampling, ValueWithDataInEveryNodeIsThePlainBilinearInterpolation)
+{
+	std::vector<float> const nodes{ 54.845f, 54.846f, 55.723f, 58.925f };
+	for (auto const gridX : { -1e-9, 0.0, 1e-9, 0.3, 0.7000000001, 1.0 - 1e-9, 1.0 })
+		for (auto const gridY : { 0.0, 1e-9, 0.1234567, 1.0 - 1e-9, 1.0 })
+			EXPECT_EQ(Interpolations<double>::BilinearInterpolation(nodes[0], nodes[1], nodes[2], nodes[3], 0, 1, 0, 1, gridX, gridY),
+				sampleCell(nodes, gridX, gridY).value()) << gridX << ' ' << gridY;
 }
