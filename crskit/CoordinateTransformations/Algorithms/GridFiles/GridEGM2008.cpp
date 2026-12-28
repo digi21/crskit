@@ -126,6 +126,13 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 		{
 			_file.seekg(i * (_columns + 2) * sizeof(float) + 1 * sizeof(float) + _maxminCache.Xmin * sizeof(float), std::ios::beg);
 			_file.read(reinterpret_cast<char*>(temp), TILE_CACHE_WIDTH * sizeof(float));
+			if (!_file)
+			{
+				// Clears the stream error, which would make every later read fail, and discards the partly read block.
+				_file.clear();
+				_maxminCache = Window2D<long>{};
+				throw UnsupportedFormatException(std::format("The EGM2008 geoid grid \"{}\" is truncated or cannot be read.", _fileName));
+			}
 			temp += TILE_CACHE_WIDTH;
 		}
 	}

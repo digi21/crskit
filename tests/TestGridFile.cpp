@@ -151,6 +151,19 @@ namespace
 			writeLittleEndian(os, height);
 	}
 
+	// Writes `rowCount` rows of an EGM2008 grid. A FORTRAN record marker precedes and follows the nodes of each row.
+	void writeEgm2008Rows(std::filesystem::path const& gridFilePath, int rowCount, int columnCount, auto const& computeNodeUndulation)
+	{
+		std::ofstream gridFileStream{ gridFilePath, std::ios::binary };
+		for (int row = 0; row < rowCount; ++row)
+		{
+			writeLittleEndian(gridFileStream, 0.0f);
+			for (int column = 0; column < columnCount; ++column)
+				writeLittleEndian(gridFileStream, static_cast<float>(computeNodeUndulation(row, column)));
+			writeLittleEndian(gridFileStream, 0.0f);
+		}
+	}
+
 	// Point the ambient data directory at a folder for the duration of a test, then restore it.
 	struct DataDirectoryGuard
 	{
@@ -391,16 +404,7 @@ TEST(GridFile, Egm2008CellsOnTheLimitsOfTheCachedBlockUseTheirOwnNodes)
 	constexpr double kNodeSpacingDegrees{ 0.5 };
 	TemporaryDataDirectory const dataDirectory{ "crskit_egm2008_cached_block_test" };
 	auto const computeNodeUndulation = [](int row, int column) { return 10.0f * row + column % kColumnCount; };
-	{
-		std::ofstream gridFileStream{ dataDirectory.directoryPath / kEgm2008GridFileName, std::ios::binary };
-		for (int row = 0; row < kRowCount; ++row)
-		{
-			writeLittleEndian(gridFileStream, 0.0f);                               // leading FORTRAN record marker
-			for (int column = 0; column < kColumnCount; ++column)
-				writeLittleEndian(gridFileStream, computeNodeUndulation(row, column));
-			writeLittleEndian(gridFileStream, 0.0f);                               // trailing FORTRAN record marker
-		}
-	}
+	writeEgm2008Rows(dataDirectory.directoryPath / kEgm2008GridFileName, kRowCount, kColumnCount, computeNodeUndulation);
 
 	struct Cell { int row, column; };
 	// Undulation at the centre of a cell: the mean of its four nodes. The last cell of a row uses the first column.
@@ -435,6 +439,28 @@ TEST(GridFile, Egm2008CellsOnTheLimitsOfTheCachedBlockUseTheirOwnNodes)
 					<< "first cell: row " << firstCell.row << ", column " << firstCell.column
 					<< "; second cell: row " << secondCell.row << ", column " << secondCell.column;
 			}
+}
+
+// The size of a truncated EGM2008 file matches no grid, so the reader takes the grid dimensions from the file name. Each call to
+// undulationAt whose cached block includes a missing row must throw UnsupportedFormatException, without changing the undulations
+// returned for other points.
+TEST(GridFile, Egm2008TruncatedGridThrowsWhenTheCachedBlockIncludesMissingRows)
+{
+	constexpr char kGridFileName[]{ "Und_min30x30_egm2008_isw=82_WGS84_TideFree" };   // 361 rows and 720 columns
+	constexpr int kColumnCount{ 720 };
+	constexpr int kWrittenRowCount{ 200 };
+	TemporaryDataDirectory const dataDirectory{ "crskit_egm2008_truncated_test" };
+	writeEgm2008Rows(dataDirectory.directoryPath / kGridFileName, kWrittenRowCount, kColumnCount, [](int row, int column) { return 10 * row + column; });
+
+	auto const transform = GetMathTransformFactory()->CreateFromWkt(std::format(
+		R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightEGM2008",PARAMETER["geoid_model_file","{}"]])WKT", kGridFileName));
+	EXPECT_NEAR(120.0, undulationAt(transform, 10.0, 85.0), 0.01);                                                      // row 10
+	for (int attempt = 0; attempt < 2; ++attempt)
+	{
+		EXPECT_THROW(static_cast<void>(undulationAt(transform, 10.0, 5.0)), UnsupportedFormatException) << attempt;     // row 170
+		EXPECT_THROW(static_cast<void>(undulationAt(transform, 10.0, -60.0)), UnsupportedFormatException) << attempt;   // row 300
+	}
+	EXPECT_NEAR(120.0, undulationAt(transform, 10.0, 85.0), 0.01);
 }
 
 // Transforming a geographic 3D CRS to a vertical one (a geoid model) must honour the axis order the
