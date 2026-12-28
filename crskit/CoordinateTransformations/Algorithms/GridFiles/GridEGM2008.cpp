@@ -67,21 +67,10 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 
 		std::lock_guard<std::mutex> lock(_sc);
 
-		if (!(_maxminCache && Point2D<long>(minColumn, minRow)))
-			LoadCache(minColumn, minRow);
-		auto const a = _cache[TILE_CACHE_WIDTH * (minRow - _maxminCache.Ymin) + (minColumn - _maxminCache.Xmin)];
-
-		if (!(_maxminCache && Point2D<long>(minColumn, maxRow)))
-			LoadCache(minColumn, maxRow);
-		auto const c = _cache[TILE_CACHE_WIDTH * (maxRow - _maxminCache.Ymin) + (minColumn - _maxminCache.Xmin)];
-
-		if (!(_maxminCache && Point2D<long>(maxColumn, minRow)))
-			LoadCache(maxColumn, minRow);
-		auto const b = _cache[TILE_CACHE_WIDTH * (minRow - _maxminCache.Ymin) + (maxColumn - _maxminCache.Xmin)];
-
-		if (!(_maxminCache && Point2D<long>(maxColumn, maxRow)))
-			LoadCache(maxColumn, maxRow);
-		auto const d = _cache[TILE_CACHE_WIDTH * (maxRow - _maxminCache.Ymin) + (maxColumn - _maxminCache.Xmin)];
+		auto const a = GetNodeUndulation(minColumn, minRow);
+		auto const c = GetNodeUndulation(minColumn, maxRow);
+		auto const b = GetNodeUndulation(maxColumn, minRow);
+		auto const d = GetNodeUndulation(maxColumn, maxRow);
 
 		auto const f = Interpolations<float>::BilinearInterpolation(
 			a,
@@ -96,6 +85,16 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 			latitude);
 
 		return f;
+	}
+
+	auto GridEgm2008::GetNodeUndulation(long column, long row) -> float
+	{
+		// The cached block excludes the column Xmax and the row Ymax.
+		auto const isNodeCached = _maxminCache.Xmin <= column && column < _maxminCache.Xmax
+			&& _maxminCache.Ymin <= row && row < _maxminCache.Ymax;
+		if (!isNodeCached)
+			LoadCache(column, row);
+		return _cache[TILE_CACHE_WIDTH * (row - _maxminCache.Ymin) + (column - _maxminCache.Xmin)];
 	}
 
 	auto GridEgm2008::LoadCache(long column, long row) -> void

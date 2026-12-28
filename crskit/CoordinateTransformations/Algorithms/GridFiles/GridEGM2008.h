@@ -38,6 +38,8 @@ namespace CrsKit::CoordinateTransformations::Algorithms::GravityRelatedHeightEGM
 #pragma region Private methods
 
 	private:
+		// Geoid undulation of a grid node, in metres. Loads the block around the node if the node is not cached.
+		auto GetNodeUndulation(long column, long row) -> float;
 		auto LoadCache(long column, long row) -> void;
 #pragma endregion
 	};

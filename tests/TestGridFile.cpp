@@ -382,6 +382,61 @@ TEST(GridFile, Egm2008SyntheticGridIsReadAndApplied)
 	fs::remove(dir, ec);
 }
 
+// The EGM2008 reader caches a block of 100 x 100 nodes around the first point. A second point whose cell lies on a limit of that
+// block, or outside it, must be interpolated from the four nodes of its own cell.
+TEST(GridFile, Egm2008CellsOnTheLimitsOfTheCachedBlockUseTheirOwnNodes)
+{
+	constexpr int kRowCount{ 361 };
+	constexpr int kColumnCount{ 720 };
+	constexpr double kNodeSpacingDegrees{ 0.5 };
+	TemporaryDataDirectory const dataDirectory{ "crskit_egm2008_cached_block_test" };
+	auto const computeNodeUndulation = [](int row, int column) { return 10.0f * row + column % kColumnCount; };
+	{
+		std::ofstream gridFileStream{ dataDirectory.directoryPath / kEgm2008GridFileName, std::ios::binary };
+		for (int row = 0; row < kRowCount; ++row)
+		{
+			writeLittleEndian(gridFileStream, 0.0f);                               // leading FORTRAN record marker
+			for (int column = 0; column < kColumnCount; ++column)
+				writeLittleEndian(gridFileStream, computeNodeUndulation(row, column));
+			writeLittleEndian(gridFileStream, 0.0f);                               // trailing FORTRAN record marker
+		}
+	}
+
+	struct Cell { int row, column; };
+	// Undulation at the centre of a cell: the mean of its four nodes. The last cell of a row uses the first column.
+	auto const computeExpectedCellCentreUndulation = [&](Cell const& cell)
+	{
+		return (computeNodeUndulation(cell.row, cell.column) + computeNodeUndulation(cell.row, cell.column + 1)
+			+ computeNodeUndulation(cell.row + 1, cell.column) + computeNodeUndulation(cell.row + 1, cell.column + 1)) / 4.0;
+	};
+	auto const computeUndulationAtCellCentre = [&](auto const& transform, Cell const& cell)
+	{
+		return undulationAt(transform, (cell.column + 0.5) * kNodeSpacingDegrees, 90.0 - (cell.row + 0.5) * kNodeSpacingDegrees);
+	};
+
+	std::vector<int> offsets;
+	for (int offset = -101; offset <= 101; ++offset)
+		if (std::abs(offset) < 2 || (std::abs(offset) > 47 && std::abs(offset) < 53) || std::abs(offset) > 97)
+			offsets.push_back(offset);
+
+	for (auto const& firstCell : { Cell{ 180, 300 }, Cell{ 0, 0 }, Cell{ 0, 719 }, Cell{ 359, 0 }, Cell{ 359, 719 } })
+		for (auto const rowOffset : offsets)
+			for (auto const columnOffset : offsets)
+			{
+				Cell const secondCell{ firstCell.row + rowOffset, firstCell.column + columnOffset };
+				if (secondCell.row < 0 || secondCell.row >= kRowCount - 1 || secondCell.column < 0 || secondCell.column >= kColumnCount)
+					continue;
+
+				// Each transform has its own cache.
+				auto const transform = GetMathTransformFactory()->CreateFromWkt(std::format(
+					R"WKT(PARAM_MT["Geographic3DToGravityRelatedHeightEGM2008",PARAMETER["geoid_model_file","{}"]])WKT", kEgm2008GridFileName));
+				ASSERT_NEAR(computeExpectedCellCentreUndulation(firstCell), computeUndulationAtCellCentre(transform, firstCell), 0.01);
+				ASSERT_NEAR(computeExpectedCellCentreUndulation(secondCell), computeUndulationAtCellCentre(transform, secondCell), 0.01)
+					<< "first cell: row " << firstCell.row << ", column " << firstCell.column
+					<< "; second cell: row " << secondCell.row << ", column " << secondCell.column;
+			}
+}
+
 // Transforming a geographic 3D CRS to a vertical one (a geoid model) must honour the axis order the
 // CRS declares. The geoid interpolates its grid at (longitude, latitude), but EPSG 4979 declares its
 // axes as (Lat, Lon, h), so the coordinates have to be swapped on the way in. They were not: the EPSG
